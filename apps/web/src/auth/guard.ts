@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { setRequestUser } from "@/services/logging/request-context";
+import { logger } from "@/services/logging/logger";
 import { webEnv } from "@/env/web";
 
 export interface SessionUser {
@@ -19,8 +20,40 @@ export interface SessionUser {
 export const ADMIN_GATE_COOKIE = "mc_admin_gate";
 export const ADMIN_GATE_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * A session lookup must never hold an API request for the OS TCP timeout
+ * (~19s) when a dead pool connection goes unnoticed. Bound each attempt and
+ * retry once: reads are safe to repeat, and the retry lands on a new socket.
+ */
+const SESSION_LOOKUP_TIMEOUT_MS = 8_000;
+const SESSION_LOOKUP_ATTEMPTS = 2;
+
+function withTimeout<T>({
+	promise,
+	timeoutMs,
+}: {
+	promise: Promise<T>;
+	timeoutMs: number;
+}): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			reject(new Error(`session lookup timed out after ${timeoutMs}ms`));
+		}, timeoutMs);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			(error: unknown) => {
+				clearTimeout(timer);
+				reject(error instanceof Error ? error : new Error(String(error)));
+			},
+		);
+	});
+}
+
 /** Better-auth session + our db row, resolved to the fields the UI needs. */
-export async function getSessionUser(): Promise<SessionUser | null> {
+async function loadSessionUser(): Promise<SessionUser | null> {
 	const headerList = await headers();
 	const authSession = await auth.api.getSession({ headers: headerList });
 	if (!authSession?.user) {
@@ -54,6 +87,30 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 		plan: row.plan === "pro" ? "pro" : "free",
 		twoFactorEnabled: row.twoFactorEnabled,
 	};
+}
+
+/** Session lookup with a deadline and one retry on a fresh connection. */
+export async function getSessionUser(): Promise<SessionUser | null> {
+	let lastError: unknown;
+	for (let attempt = 1; attempt <= SESSION_LOOKUP_ATTEMPTS; attempt++) {
+		try {
+			return await withTimeout({
+				promise: loadSessionUser(),
+				timeoutMs: SESSION_LOOKUP_TIMEOUT_MS,
+			});
+		} catch (error) {
+			lastError = error;
+			if (attempt < SESSION_LOOKUP_ATTEMPTS) {
+				logger.warn("session lookup failed; retrying", {
+					error,
+					attempt,
+				});
+			}
+		}
+	}
+	throw lastError instanceof Error
+		? lastError
+		: new Error("session lookup failed");
 }
 
 function gateSignature({ expiryMs }: { expiryMs: number }): string {
