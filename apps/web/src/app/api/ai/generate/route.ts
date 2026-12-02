@@ -108,6 +108,14 @@ async function postHandler(request: NextRequest) {
 		// `local` models run in the browser and must never reach the server.
 		return NextResponse.json({ error: "model_not_remote" }, { status: 400 });
 	}
+	if (family === "asr") {
+		// Speech-to-text has its own synchronous route (/api/ai/transcribe);
+		// the submit/poll flow here would treat it as a video job.
+		return NextResponse.json(
+			{ error: "model_not_generatable" },
+			{ status: 400 },
+		);
+	}
 
 	const duration = parseDuration(raw.duration);
 	const resolution = parseResolution(raw.resolution) ?? "720p";

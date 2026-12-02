@@ -322,7 +322,7 @@ export function TaskQueueView() {
 					/>
 				</div>
 				<div className="text-muted-foreground mt-1 truncate text-xs">
-					{transcriptionModelLabel({ modelId: task.modelId, t })} ·{" "}
+					{transcriptionModelLabel({ task, t })} ·{" "}
 					{transcriptionLanguageLabel({ language: task.language, t })}
 					{task.usedCpuFallback && <> · {t["captions.device_cpu"]}</>}
 				</div>

@@ -12,7 +12,13 @@ import { eq } from "drizzle-orm";
  * panel can render "visible but locked" states.
  */
 async function getHandler() {
-	const models = (await listModels({ enabledOnly: true })).map(toPublicModel);
+	// `available` is the client-visible half of channel coverage: a model can
+	// be enabled but unroutable (no keyed channel maps it), and the captions
+	// panel must not silently fall back to such a model.
+	const models = (await listModels({ enabledOnly: true })).map((model) => ({
+		...toPublicModel(model),
+		available: model.channels.some((entry) => entry.usable),
+	}));
 
 	const user = await getSessionUser();
 	if (!user) {

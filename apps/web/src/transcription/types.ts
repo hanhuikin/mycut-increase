@@ -28,12 +28,23 @@ export interface TranscriptionProgress {
 	message?: string;
 }
 
-export type TranscriptionModelId =
+/** Built-in Whisper models — the ones that run inside this browser. */
+export type LocalTranscriptionModelId =
 	| "whisper-tiny"
 	| "whisper-base"
 	| "whisper-small"
 	| "whisper-medium"
 	| "whisper-large-v3-turbo";
+
+/**
+ * A local Whisper id, or the id of an admin-configured cloud ASR model
+ * (`ai_models.kind = "asr"`, e.g. "qwen-audio-3.0-asr-flash"). The trailing
+ * intersection keeps id autocompletion for the built-ins while accepting the
+ * admin's catalogue ids.
+ */
+export type TranscriptionModelId =
+	| LocalTranscriptionModelId
+	| (string & {});
 
 export interface TranscriptionModel {
 	id: TranscriptionModelId;

@@ -569,7 +569,13 @@ INSERT INTO app.ai_models (
      '[]'::jsonb, false, 15,
      NULL, NULL, NULL,
      NULL, NULL, NULL,
-     true, false, 5, now())
+     true, false, 5, now()),
+    ('qwen-audio-3.0-asr-flash', 'Qwen Audio 3.0 ASR Flash', 'asr',
+     '[]'::jsonb, false, 300,
+     NULL, NULL, 5,
+     'transcription.model.qwen_audio_asr',
+     'transcription.model.qwen_audio_asr_desc', NULL,
+     true, false, 7, now())
 ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------

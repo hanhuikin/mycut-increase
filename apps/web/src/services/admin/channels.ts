@@ -13,6 +13,7 @@ const FAMILY_BY_KIND: Record<string, JobFamily | undefined> = {
 	video: "video",
 	tool: "image",
 	audio: "audio",
+	asr: "asr",
 	local: undefined,
 };
 
@@ -21,9 +22,12 @@ export function familyForKind(kind: string): JobFamily | undefined {
 }
 
 /** The model kind a protocol can serve, inferred from its families. */
-function kindForProtocol(protocol: Protocol): "video" | "tool" | "audio" {
+function kindForProtocol(protocol: Protocol): "video" | "tool" | "audio" | "asr" {
 	if (protocol.families.includes("video")) return "video";
 	if (protocol.families.includes("image")) return "tool";
+	// `asr` must not collapse into `audio`: a new ASR model id typed on a
+	// channel has to become an ASR row, not a music one.
+	if (protocol.families.includes("asr")) return "asr";
 	return "audio";
 }
 

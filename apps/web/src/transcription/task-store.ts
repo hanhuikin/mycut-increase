@@ -41,6 +41,8 @@ export interface TranscriptionTask {
 	/** 发起时选择的语言（"auto" 表示自动检测）。 */
 	language: TranscriptionLanguage;
 	modelId: TranscriptionModelId;
+	/** Localised model name captured at start; cloud ids are not in the static list. */
+	modelLabel: string;
 	status: TranscriptionTaskStatus;
 	stage: TranscriptionStage | null;
 	/** 0–100；无进度概念的阶段为 null。 */
@@ -75,6 +77,7 @@ interface TranscriptionQueueState {
 		projectId: string;
 		language: TranscriptionLanguage;
 		modelId: TranscriptionModelId;
+		modelLabel: string;
 	}) => Promise<string | null>;
 	cancel: () => void;
 	removeTask: (id: string) => void;
@@ -98,7 +101,7 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 	(set, get) => ({
 		tasks: [],
 
-		start: async ({ editor, projectId, language, modelId }) => {
+		start: async ({ editor, projectId, language, modelId, modelLabel }) => {
 			if (activeRun) return null;
 
 			const id = newTaskId();
@@ -112,6 +115,7 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 						projectId,
 						language,
 						modelId,
+						modelLabel,
 						status: "running",
 						stage: "extracting_audio",
 						progress: null,

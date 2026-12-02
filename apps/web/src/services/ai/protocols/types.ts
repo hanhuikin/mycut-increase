@@ -13,13 +13,20 @@
  */
 
 export type Resolution = "480p" | "720p" | "1080p";
-export type JobFamily = "video" | "image" | "audio";
+/**
+ * `asr` is speech-to-text: a synchronous audio→text call, distinct from
+ * `audio` (music generation), which is an async job returning a URL.
+ */
+export type JobFamily = "video" | "image" | "audio" | "asr";
 
-export const JOB_FAMILIES: JobFamily[] = ["video", "image", "audio"];
+export const JOB_FAMILIES: JobFamily[] = ["video", "image", "audio", "asr"];
 
 export function isJobFamily(value: unknown): value is JobFamily {
 	return (
-		value === "video" || value === "image" || value === "audio"
+		value === "video" ||
+		value === "image" ||
+		value === "audio" ||
+		value === "asr"
 	);
 }
 
@@ -96,6 +103,38 @@ export interface GenerateImageResult {
 	dataUrls: string[];
 }
 
+/** One timestamped line of a cloud transcription, in seconds. */
+export interface TranscribeSegment {
+	text: string;
+	start: number;
+	end: number;
+}
+
+/** A synchronous speech-to-text request; the whole job resolves in one call. */
+export interface TranscribeInput {
+	/** Upstream model name — the channel's mapping for this model. */
+	model: string;
+	apiKey: string;
+	baseUrl: string;
+	/**
+	 * Audio bytes. Callers send 16 kHz mono 16-bit PCM in a WAV container,
+	 * which every compatible ASR endpoint accepts and keeps the client simple.
+	 */
+	audio: Uint8Array;
+	/** Audio length in seconds (needed when a vendor returns text only). */
+	durationSeconds: number;
+	sampleRate: number;
+	/** BCP-47-ish language hint ("zh", "en", …); absent means auto-detect. */
+	language?: string;
+}
+
+export interface TranscribeResult {
+	text: string;
+	segments: TranscribeSegment[];
+	/** The language the vendor detected/reports, when it reports one. */
+	language?: string;
+}
+
 /** Upstream-reported consumption for one finished job, when the vendor gives it. */
 export interface UsageStats {
 	promptTokens?: number;
@@ -170,6 +209,11 @@ export interface Protocol {
 	 * remains the default shape.
 	 */
 	generateImage?(input: GenerateImageInput): Promise<GenerateImageResult>;
+	/**
+	 * Synchronous speech-to-text. Only vendors that expose an OpenAI-style
+	 * transcription endpoint implement it.
+	 */
+	transcribe?(input: TranscribeInput): Promise<TranscribeResult>;
 }
 
 /** Strip trailing slashes so paths concatenate cleanly. */

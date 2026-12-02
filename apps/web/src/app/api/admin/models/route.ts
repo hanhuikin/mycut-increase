@@ -10,7 +10,7 @@ import {
 } from "@/services/admin/models";
 import { writeAudit } from "@/services/audit";
 
-const KINDS = ["video", "tool", "audio", "local"] as const;
+const KINDS = ["video", "tool", "audio", "local", "asr"] as const;
 type Kind = (typeof KINDS)[number];
 
 function parseKind(value: unknown): Kind | null {

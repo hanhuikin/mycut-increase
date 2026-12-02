@@ -253,6 +253,9 @@ export const en = {
 	"captions.auto_detect": "Auto-detect",
 	"captions.no_captions": "No captions yet",
 	"captions.model": "Model",
+	"captions.model_local": "On-device",
+	"captions.model_cloud": "Cloud",
+	"captions.model_cloud_suffix": " (Cloud)",
 	"captions.import": "Import",
 	"captions.export": "Export",
 	"captions.export_srt": "Export SRT",
@@ -297,6 +300,13 @@ export const en = {
 		"The GPU failed during transcription; switched to the CPU. It is slower — the Base model is recommended.",
 	"captions.device_fallback_toast":
 		"This GPU can't handle transcription, so it switched to the CPU (slower)",
+	// Cloud ASR (an admin-configured model): no local GPU/CPU, billed per call.
+	"captions.device_hint_cloud":
+		"Cloud transcription does not use your GPU or CPU: audio is uploaded to the server, billed per call.",
+	"captions.cloud_cost_hint":
+		"Cloud transcription costs {count} points per call (about 4 minutes of audio each).",
+	"captions.cloud_sign_in_required":
+		"Sign in to use cloud transcription.",
 
 	// ===== AI Video generation =====
 	"ai_video.title": "AI Video",
@@ -862,6 +872,9 @@ export const en = {
 	"transcription.model.large_v3_turbo": "Large v3 Turbo",
 	"transcription.model.large_v3_turbo_desc":
 		"Best accuracy, requires WebGPU for good performance",
+	"transcription.model.qwen_audio_asr": "Qwen Audio 3.0 ASR",
+	"transcription.model.qwen_audio_asr_desc":
+		"Cloud speech recognition, used automatically when no GPU is available; 30 languages, up to 5 minutes per request.",
 	"transcription.language.english": "English",
 	"transcription.language.spanish": "Spanish",
 	"transcription.language.italian": "Italian",
@@ -1303,6 +1316,7 @@ export const en = {
 	"admin.models.kind_tool": "Tool",
 	"admin.models.kind_audio": "Audio",
 	"admin.models.kind_local": "Local",
+	"admin.models.kind_asr": "Speech-to-text",
 	"admin.models.local_free": "Free (runs locally)",
 	"admin.models.price_per_second": "{count} pts/s",
 	"admin.models.price_per_call": "{count} pts/call",

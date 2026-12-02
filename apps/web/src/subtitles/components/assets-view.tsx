@@ -4,7 +4,9 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
+	SelectLabel,
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
@@ -76,7 +78,12 @@ import {
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { ColorPicker } from "@/components/ui/color-picker";
-import { TRANSCRIPTION_MODELS } from "@/transcription/models";
+import {
+	DEFAULT_TRANSCRIPTION_MODEL,
+	TRANSCRIPTION_MODELS,
+} from "@/transcription/models";
+import { useBilling } from "@/services/billing/client";
+import { resolveModelLabel } from "@/services/ai-video/models";
 import { toast } from "sonner";
 import { isCaptionElement } from "@/subtitles/caption-element";
 
@@ -149,10 +156,10 @@ export function Captions() {
 			locale === "zh" ? "zh" : locale === "en" ? "en" : "auto",
 		);
 	}, [locale]);
-	const [selectedModel, setSelectedModel] =
-		useState<TranscriptionModelId>("whisper-small");
-	// 转写走 GPU 还是 CPU 由 strategy.ts 按机器判定；这里只负责展示判定结果，
-	// 并允许用户手动指定。
+	// 用户手动选过的模型；null 表示还没选过，由下面的策略推导默认值。
+	const [modelChoice, setModelChoice] = useState<TranscriptionModelId | null>(
+		null,
+	);
 	const [devicePreference, setDevicePreference] =
 		useState<TranscriptionDevicePreference>(() => readDevicePreference());
 	const deviceDecision = useSyncExternalStore(
@@ -166,6 +173,60 @@ export function Captions() {
 	const deviceHint = deviceDecision
 		? t[transcriptionDeviceHintKey({ decision: deviceDecision })]
 		: null;
+
+	// 云端 ASR 模型来自管理员模型页（kind = "asr"）。只有真的有可用渠道时才
+	// 参与选择：一个启用但没绑定 Key 的模型只会在提交后报错。
+	const billing = useBilling();
+	const cloudModels = useMemo(
+		() =>
+			[...billing.models.values()].filter(
+				(model) => model.kind === "asr" && model.available !== false,
+			),
+		[billing.models],
+	);
+
+	/**
+	 * 默认模型按机器决定：没有可用的 GPU 时用云端 ASR（快且不占本机 CPU），
+	 * 有独显时仍用本地 Whisper；GPU 机器也可以手动选云端模型。这里只做推导，
+	 * 用户一旦手动选择，modelChoice 就接管；选中的云端模型被管理员下线时
+	 * 自动退回当前默认值。
+	 */
+	// 自动默认只考虑当前用户真有权限的云端模型：Free 用户被 Pro 模型锁住时
+	// 退回 Whisper，否则一台没有 GPU 的机器会「默认选中但无法生成」。
+	const unlockedCloudModel = cloudModels.find(
+		(model) =>
+			!model.requiresPro ||
+			billing.plan === "pro" ||
+			billing.granted.includes(model.id),
+	);
+	const preferredModelId: TranscriptionModelId =
+		!billing.loading &&
+		billing.signedIn &&
+		// 用户手动指定 CPU 是明确要本地跑，不自动换成云端；只有自动判定
+		// （含 GPU 运行期失败）落到 CPU 时才默认云端模型。
+		devicePreference !== "cpu" &&
+		deviceDecision?.device === "wasm" &&
+		unlockedCloudModel
+			? unlockedCloudModel.id
+			: DEFAULT_TRANSCRIPTION_MODEL;
+	const selectedModel =
+		modelChoice &&
+		(TRANSCRIPTION_MODELS.some((model) => model.id === modelChoice) ||
+			cloudModels.some((model) => model.id === modelChoice))
+			? modelChoice
+			: preferredModelId;
+	const cloudModel =
+		cloudModels.find((model) => model.id === selectedModel) ?? null;
+	const isCloudModel = cloudModel !== null;
+	const selectedModelLabel = useMemo(() => {
+		if (cloudModel) {
+			return `${resolveModelLabel(t, cloudModel)}${t["captions.model_cloud_suffix"]}`;
+		}
+		const local = TRANSCRIPTION_MODELS.find(
+			(model) => model.id === selectedModel,
+		);
+		return local ? t[local.labelKey] : selectedModel;
+	}, [cloudModel, selectedModel, t]);
 	const [processing, dispatch] = useReducer(processingReducer, IDLE_STATE);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -244,6 +305,15 @@ export function Captions() {
 		? transcriptionStepLabel({ task: activeTask, t })
 		: null;
 
+	// 云端模型需要登录与点数；未登录 / 无 Pro 权限时直接禁用，避免提交后
+	// 才收到 401 / 403。本地 Whisper 永远免费可用。
+	const cloudSignInRequired = isCloudModel && !billing.loading && !billing.signedIn;
+	const cloudProLocked =
+		cloudModel?.requiresPro === true &&
+		billing.plan !== "pro" &&
+		!billing.granted.includes(cloudModel.id);
+	const cloudBlocked = cloudSignInRequired || cloudProLocked;
+
 	const activeDiagnostics = useEditor((e) =>
 		e.diagnostics.getActive({ scope: TRANSCRIPTION_DIAGNOSTICS_SCOPE }),
 	);
@@ -320,12 +390,13 @@ export function Captions() {
 	};
 
 	const handleGenerateTranscript = () => {
-		if (!activeProjectId || anyRunning) return;
+		if (!activeProjectId || anyRunning || cloudBlocked) return;
 		void startTranscription({
 			editor,
 			projectId: activeProjectId,
 			language: selectedLanguage,
 			modelId: selectedModel,
+			modelLabel: selectedModelLabel,
 		});
 	};
 
@@ -416,9 +487,13 @@ export function Captions() {
 	};
 
 	const handleModelChange = ({ value }: { value: string }) => {
-		const matched = TRANSCRIPTION_MODELS.find((m) => m.id === value);
-		if (matched) {
-			setSelectedModel(matched.id);
+		if (TRANSCRIPTION_MODELS.some((model) => model.id === value)) {
+			setModelChoice(value);
+			return;
+		}
+		const cloud = cloudModels.find((model) => model.id === value);
+		if (cloud) {
+			setModelChoice(cloud.id);
 		}
 	};
 
@@ -700,55 +775,99 @@ export function Captions() {
 							<Select
 								value={selectedModel}
 								onValueChange={(value) => handleModelChange({ value })}
+								disabled={isProcessing || anyRunning}
 							>
 								<SelectTrigger>
 									<SelectValue placeholder={t["captions.model"]} />
 								</SelectTrigger>
 								<SelectContent>
-									{TRANSCRIPTION_MODELS.map((model) => (
-										<SelectItem key={model.id} value={model.id}>
-											{t[model.labelKey]}
-										</SelectItem>
-									))}
+									<SelectGroup>
+										<SelectLabel>{t["captions.model_local"]}</SelectLabel>
+										{TRANSCRIPTION_MODELS.map((model) => (
+											<SelectItem key={model.id} value={model.id}>
+												{t[model.labelKey]}
+											</SelectItem>
+										))}
+									</SelectGroup>
+									{cloudModels.length > 0 && (
+										<SelectGroup>
+											<SelectLabel>{t["captions.model_cloud"]}</SelectLabel>
+											{cloudModels.map((model) => (
+												<SelectItem key={model.id} value={model.id}>
+													{resolveModelLabel(t, model)}
+													{t["captions.model_cloud_suffix"]}
+												</SelectItem>
+											))}
+										</SelectGroup>
+									)}
 								</SelectContent>
 							</Select>
 						</SectionField>
 
-						<SectionField label={t["captions.device"]}>
-							<Select
-								value={devicePreference}
-								onValueChange={(value) => handleDeviceChange({ value })}
-								disabled={isProcessing || anyRunning}
-							>
-								<SelectTrigger>
-									<SelectValue placeholder={t["captions.device"]} />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="auto">
-										{deviceDecision
-											? t["captions.device_auto_effective"].replace(
-													"{device}",
-													deviceDecision.device === "webgpu"
-														? t["captions.device_gpu"]
-														: t["captions.device_cpu"],
-												)
-											: t["captions.device_auto"]}
-									</SelectItem>
-									<SelectItem value="gpu">
-										{t["captions.device_gpu"]}
-									</SelectItem>
-									<SelectItem value="cpu">
-										{t["captions.device_cpu"]}
-									</SelectItem>
-								</SelectContent>
-							</Select>
-						</SectionField>
+						{/* 云端模型不用本机 GPU / CPU，设备选择只对本地 Whisper 有意义 */}
+						{!isCloudModel && (
+							<SectionField label={t["captions.device"]}>
+								<Select
+									value={devicePreference}
+									onValueChange={(value) => handleDeviceChange({ value })}
+									disabled={isProcessing || anyRunning}
+								>
+									<SelectTrigger>
+										<SelectValue placeholder={t["captions.device"]} />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="auto">
+											{deviceDecision
+												? t["captions.device_auto_effective"].replace(
+														"{device}",
+														deviceDecision.device === "webgpu"
+															? t["captions.device_gpu"]
+															: t["captions.device_cpu"],
+													)
+												: t["captions.device_auto"]}
+										</SelectItem>
+										<SelectItem value="gpu">
+											{t["captions.device_gpu"]}
+										</SelectItem>
+										<SelectItem value="cpu">
+											{t["captions.device_cpu"]}
+										</SelectItem>
+									</SelectContent>
+								</Select>
+							</SectionField>
+						)}
 					</SectionFields>
 
 					{/* 本机为什么用 GPU / CPU：核显机器转写慢，不说明的话像是卡住了 */}
-					{deviceHint && (
+					{isCloudModel ? (
 						<p className="text-muted-foreground text-xs leading-relaxed">
-							{deviceHint}
+							{t["captions.device_hint_cloud"]}
+						</p>
+					) : (
+						deviceHint && (
+							<p className="text-muted-foreground text-xs leading-relaxed">
+								{deviceHint}
+							</p>
+						)
+					)}
+					{isCloudModel &&
+						cloudModel?.pricePerCall != null &&
+						cloudModel.pricePerCall > 0 && (
+							<p className="text-muted-foreground text-xs leading-relaxed">
+								{t["captions.cloud_cost_hint"].replace(
+									"{count}",
+									String(cloudModel.pricePerCall),
+								)}
+							</p>
+						)}
+					{cloudSignInRequired && (
+						<p className="text-caution text-xs leading-relaxed">
+							{t["captions.cloud_sign_in_required"]}
+						</p>
+					)}
+					{cloudProLocked && (
+						<p className="text-caution text-xs leading-relaxed">
+							{t["model.pro_locked"]}
 						</p>
 					)}
 
@@ -759,7 +878,10 @@ export function Captions() {
 								className="flex-1"
 								onClick={handleGenerateTranscript}
 								disabled={
-									isProcessing || anyRunning || activeDiagnostics.length > 0
+									isProcessing ||
+									anyRunning ||
+									activeDiagnostics.length > 0 ||
+									cloudBlocked
 								}
 							>
 								{(isProcessing || anyRunning) && <Spinner className="mr-1" />}

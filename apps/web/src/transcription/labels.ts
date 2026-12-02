@@ -48,14 +48,15 @@ function appendProgress({
 }
 
 export function transcriptionModelLabel({
-	modelId,
+	task,
 	t,
 }: {
-	modelId: TranscriptionTask["modelId"];
+	task: Pick<TranscriptionTask, "modelId" | "modelLabel">;
 	t: LocaleStrings;
 }): string {
-	const model = TRANSCRIPTION_MODELS.find((entry) => entry.id === modelId);
-	return model ? t[model.labelKey] : modelId;
+	if (task.modelLabel) return task.modelLabel;
+	const model = TRANSCRIPTION_MODELS.find((entry) => entry.id === task.modelId);
+	return model ? t[model.labelKey] : task.modelId;
 }
 
 export function transcriptionLanguageLabel({

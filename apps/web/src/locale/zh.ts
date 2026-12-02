@@ -248,6 +248,9 @@ export const zh = {
 	"captions.auto_detect": "自动检测",
 	"captions.no_captions": "暂无字幕",
 	"captions.model": "模型",
+	"captions.model_local": "本机模型",
+	"captions.model_cloud": "云端模型",
+	"captions.model_cloud_suffix": "（云端）",
 	"captions.import": "导入",
 	"captions.export": "导出",
 	"captions.export_srt": "导出 SRT",
@@ -290,6 +293,12 @@ export const zh = {
 		"本机显卡转写失败，已自动改用 CPU 继续转写。速度较慢，建议选择 Base 模型。",
 	"captions.device_fallback_toast":
 		"本机显卡不兼容 GPU 转写，已切换为 CPU，速度会慢一些",
+	// 云端 ASR（管理员配置的模型）：不使用本机 GPU/CPU，按次计费
+	"captions.device_hint_cloud":
+		"云端转写不使用本机 GPU / CPU：音频会上传到服务器识别，按次计费。",
+	"captions.cloud_cost_hint":
+		"云端转写 {count} 点/次（每次上传约 4 分钟音频）。",
+	"captions.cloud_sign_in_required": "使用云端转写需要先登录。",
 
 	// ===== AI 视频生成 =====
 	"ai_video.title": "AI 视频",
@@ -830,6 +839,9 @@ export const zh = {
 	"transcription.model.large_v3_turbo": "Large v3 Turbo",
 	"transcription.model.large_v3_turbo_desc":
 		"准确度最佳，需要 WebGPU 才有较好性能",
+	"transcription.model.qwen_audio_asr": "Qwen Audio 3.0 ASR",
+	"transcription.model.qwen_audio_asr_desc":
+		"云端语音识别，无 GPU 时自动使用；支持中英日等 30 种语言，单次最多 5 分钟。",
 	"transcription.language.english": "英语",
 	"transcription.language.spanish": "西班牙语",
 	"transcription.language.italian": "意大利语",
@@ -1249,6 +1261,7 @@ export const zh = {
 	"admin.models.kind_tool": "工具",
 	"admin.models.kind_audio": "音频",
 	"admin.models.kind_local": "本地",
+	"admin.models.kind_asr": "语音转写",
 	"admin.models.local_free": "不计费（本地运行）",
 	"admin.models.price_per_second": "{count} 点/秒",
 	"admin.models.price_per_call": "{count} 点/次",

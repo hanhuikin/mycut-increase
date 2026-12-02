@@ -39,6 +39,7 @@ const KIND_LABEL_KEY: Record<string, LocaleKey> = {
 	tool: "admin.models.kind_tool",
 	audio: "admin.models.kind_audio",
 	local: "admin.models.kind_local",
+	asr: "admin.models.kind_asr",
 };
 
 /**
@@ -416,7 +417,7 @@ export default function AdminModelsPage() {
 								onChange={(event) => setDraftKind(event.target.value)}
 								className="border-border bg-input focus-visible:border-primary/50 h-7 rounded-md border px-2 font-mono text-[13px] outline-none"
 							>
-								{["video", "tool", "audio", "local"].map((kind) => (
+								{["video", "tool", "audio", "local", "asr"].map((kind) => (
 									<option key={kind} value={kind}>
 										{t[KIND_LABEL_KEY[kind] ?? "admin.models.kind_video"]}
 									</option>

@@ -10,7 +10,11 @@ import type { VideoGenMode } from "@/services/ai-video/models";
 export interface AdminModelConfig {
 	id: string;
 	label: string;
-	kind: "video" | "tool" | "audio" | "local";
+	/**
+	 * `local` runs in the browser; `asr` is cloud speech-to-text (audio in,
+	 * text out); `audio` is generated music/sound.
+	 */
+	kind: "video" | "tool" | "audio" | "local" | "asr";
 	modes: VideoGenMode[];
 	supportsAudio: boolean;
 	/**
@@ -165,6 +169,27 @@ const DEFAULT_MODELS: AdminModelConfig[] = [
 		enabled: true,
 		requiresPro: false,
 		sortOrder: 5,
+	},
+	{
+		// Cloud fallback for machines without a usable GPU. Routed through a
+		// Modelink channel (upstream `qwen/qwen-audio-3.0-asr-flash`); the
+		// transcription route bills one call per uploaded audio chunk.
+		id: "qwen-audio-3.0-asr-flash",
+		label: "Qwen Audio 3.0 ASR Flash",
+		kind: "asr",
+		modes: [],
+		supportsAudio: false,
+		startImagePolicy: "any",
+		maxDuration: 300,
+		pricePerSecond720: null,
+		pricePerSecond1080: null,
+		pricePerCall: 5,
+		labelKey: "transcription.model.qwen_audio_asr",
+		descriptionKey: "transcription.model.qwen_audio_asr_desc",
+		dailyLimit: null,
+		enabled: true,
+		requiresPro: false,
+		sortOrder: 7,
 	},
 	{
 		id: "ai-tools-img2img-multi",
@@ -404,6 +429,11 @@ export function estimateModelCost({
 }): number {
 	if (model.kind === "local") {
 		return 0;
+	}
+	// Speech-to-text has no resolution or output length to price on: a call is
+	// billed once, whatever the audio length.
+	if (model.kind === "asr") {
+		return model.pricePerCall ?? 0;
 	}
 	if (model.pricePerCall != null) {
 		return model.pricePerCall;

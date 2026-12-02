@@ -20,6 +20,7 @@ import {
 	type TranscriptionDevice,
 } from "./strategy";
 import type { WorkerMessage, WorkerResponse } from "./worker";
+import { transcribeWithCloud } from "./cloud";
 
 type ProgressCallback = (progress: TranscriptionProgress) => void;
 
@@ -78,6 +79,8 @@ class TranscriptionService {
 	 */
 	private failPending: ((error: Error) => void) | null = null;
 	private initWaiters: Array<() => void> = [];
+	/** Cloud transcription's in-flight request, so cancel() can abort the upload. */
+	private cloudAbort: AbortController | null = null;
 
 	async transcribe({
 		audioData,
@@ -97,6 +100,23 @@ class TranscriptionService {
 		onDeviceFallback?: (info: { reason: string }) => void;
 	}): Promise<TranscriptionResult> {
 		this.cancelled = false;
+
+		// 云端 ASR（管理员在模型页配置的模型）不走 worker，也不探测本机 GPU：
+		// 音频切片后上传到服务端，由服务端调用上游。本地 Whisper 才有设备问题。
+		const localModel = TRANSCRIPTION_MODELS.find(
+			(model) => model.id === modelId,
+		);
+		if (!localModel) {
+			this.dropWorker();
+			return this.transcribeCloud({
+				audioData,
+				language,
+				modelId,
+				sampleRate,
+				onProgress,
+			});
+		}
+
 		// 按机器策略选设备：独显 → GPU；核显 / 无 GPU → CPU；失败过的 → CPU
 		let decision = await refreshDeviceDecision();
 		await this.ensureWorker({ modelId, decision, onProgress });
@@ -147,6 +167,8 @@ class TranscriptionService {
 
 	cancel(): void {
 		this.cancelled = true;
+		// 云端转写没有 worker，中止上传/等待中的请求即可
+		this.cloudAbort?.abort();
 		if (!this.worker) return;
 		// CPU 推理是同步 wasm：整片跑完之前 worker 根本收不到 cancel 消息，直接
 		// 销毁 worker 才能立刻停下来（下次转写重新加载模型，只要几秒）。
@@ -160,7 +182,44 @@ class TranscriptionService {
 	/** 外部主动终止（例如用户改了加速方式）：进行中的转写按取消处理。 */
 	terminate(): void {
 		this.cancelled = true;
+		this.cloudAbort?.abort();
 		this.dropWorker();
+	}
+
+	/**
+	 * 云端转写：服务端负责渠道、密钥和计费，这里只切片上传并汇总字幕。
+	 * 取消通过 AbortController 打断当前请求（fetch 的 signal）。
+	 */
+	private async transcribeCloud({
+		audioData,
+		language,
+		modelId,
+		sampleRate,
+		onProgress,
+	}: {
+		audioData: Float32Array;
+		language: TranscriptionLanguage;
+		modelId: TranscriptionModelId;
+		sampleRate: number;
+		onProgress?: ProgressCallback;
+	}): Promise<TranscriptionResult> {
+		this.cloudAbort?.abort();
+		const controller = new AbortController();
+		this.cloudAbort = controller;
+		try {
+			const result = await transcribeWithCloud({
+				audioData,
+				sampleRate,
+				language,
+				modelId,
+				signal: controller.signal,
+				onProgress,
+			});
+			if (this.cancelled) throw new Error(CANCELLED_MESSAGE);
+			return result;
+		} finally {
+			if (this.cloudAbort === controller) this.cloudAbort = null;
+		}
 	}
 
 	private async ensureWorker({

@@ -25,6 +25,12 @@ export interface BillingModel {
 	pricePerCall: number | null;
 	enabled: boolean;
 	requiresPro: boolean;
+	/**
+	 * Whether at least one keyed channel currently routes this model. Local
+	 * models are never routed, so they report false. Optional for older
+	 * responses; absent is treated as "no opinion" by consumers.
+	 */
+	available?: boolean;
 }
 
 export interface BillingState {
