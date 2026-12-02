@@ -431,7 +431,12 @@ export function TaskQueueProvider({ children }: { children: ReactNode }) {
 			if (task.status === "succeeded") {
 				toast.success(t["task_queue.toast_transcription_done"]);
 			} else if (task.status === "failed") {
-				toast.error(t["task_queue.toast_transcription_failed"]);
+				if (task.errorCode === "no_captions") {
+					// 片段里没有可识别语音（纯音乐 / 背景音）：不是故障，轻提示即可
+					toast.info(t["captions.no_captions_generated"]);
+				} else {
+					toast.error(t["task_queue.toast_transcription_failed"]);
+				}
 			}
 		}
 	}, [transcriptionTasks, t]);

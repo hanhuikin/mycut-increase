@@ -423,6 +423,13 @@ async function mapWithConcurrency<T, R>({
 	return results;
 }
 
+/**
+ * 「音频里没有可识别词语」是上游对纯音乐 / 无人声音频的确定性回答，不是
+ * 故障：换 response_format 或换渠道重试只会得到同样的 400。识别到它就直接
+ * 交空结果，由路由退点并以「未生成任何字幕」收尾。
+ */
+const ASR_NO_WORDS_PATTERN = /ASR_RESPONSE_HAVE_NO_WORDS/;
+
 async function requestTranscription({
 	base,
 	apiKey,
@@ -473,7 +480,11 @@ async function requestTranscription({
 			payload = await readJson(response);
 			break;
 		}
-		lastFailure = `${response.status}: ${await response.text()}`;
+		const raw = await response.text();
+		lastFailure = `${response.status}: ${raw}`;
+		if (response.status === 400 && ASR_NO_WORDS_PATTERN.test(raw)) {
+			return { text: "", segments: [], words: [] };
+		}
 		// Only a rejected optional field is worth a plainer retry; auth,
 		// quota and malformed-audio errors would just repeat.
 		if (response.status !== 400 || index === bodies.length - 1) {

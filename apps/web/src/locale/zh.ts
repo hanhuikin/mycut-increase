@@ -269,7 +269,7 @@ export const zh = {
 	"captions.reading_file": "读取字幕文件中...",
 	"captions.importing": "导入字幕中...",
 	"captions.import_result": "导入 {count} 条字幕，跳过 {skipped} 条",
-	"captions.no_captions_generated": "未生成任何字幕",
+	"captions.no_captions_generated": "未生成任何字幕：片段中未识别到语音（纯音乐或背景音无法转写）",
 	// 转写加速方式：按机器自动判定（独显 → GPU，核显 / 无 GPU → CPU），也可手动指定
 	"captions.device": "加速方式",
 	"captions.device_auto": "自动",

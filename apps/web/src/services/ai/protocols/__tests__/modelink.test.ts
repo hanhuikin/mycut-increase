@@ -136,4 +136,61 @@ describe("Modelink 语音转写", () => {
 			0, 33, 66,
 		]);
 	});
+
+	test("上游判定「无可识别词语」时交空结果，且不再重试其他格式", async () => {
+		let calls = 0;
+		Object.defineProperty(globalThis, "fetch", {
+			configurable: true,
+			writable: true,
+			value: async () => {
+				calls += 1;
+				return new Response(
+					JSON.stringify({
+						error: {
+							code: "CLIENT_ERROR",
+							message: "ASR_RESPONSE_HAVE_NO_WORDS",
+							param: "",
+							type: "invalid_request_error",
+						},
+					}),
+					{ status: 400, headers: { "Content-Type": "application/json" } },
+				);
+			},
+		});
+
+		const result = await runTranscribe();
+
+		// 确定性回答：只请求一次，不换 response_format 重试
+		expect(calls).toBe(1);
+		expect(result.segments).toEqual([]);
+		expect(result.text).toBe("");
+	});
+
+	test("其他 400 错误仍然走完整的格式重试链并抛出最后一次失败", async () => {
+		let calls = 0;
+		Object.defineProperty(globalThis, "fetch", {
+			configurable: true,
+			writable: true,
+			value: async () => {
+				calls += 1;
+				return new Response(
+					JSON.stringify({
+						error: {
+							code: "CLIENT_ERROR",
+							message: "AUTH_FAILED",
+							param: "",
+							type: "invalid_request_error",
+						},
+					}),
+					{ status: 400, headers: { "Content-Type": "application/json" } },
+				);
+			},
+		});
+
+		await expect(runTranscribe()).rejects.toThrow(
+			"Modelink 语音转写失败 (400:",
+		);
+		// verbose_json + granularities → verbose_json → json 三种格式都试过
+		expect(calls).toBe(3);
+	});
 });

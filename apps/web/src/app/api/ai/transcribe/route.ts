@@ -181,8 +181,28 @@ async function postHandler(request: NextRequest) {
 				sampleRate,
 				...(language ? { language } : {}),
 			});
-			if (!result || (!result.text && result.segments.length === 0)) {
-				throw new Error("供应商返回了空转写结果");
+			if (!result) {
+				throw new Error("供应商未返回转写结果");
+			}
+			if (!result.text && result.segments.length === 0) {
+				// 音频里没有可识别语音（纯音乐 / 背景音）：这是确定性结果而非渠道
+				// 故障，换渠道只会得到同样的回答。上游按音频时长计费已经发生，但
+				// 用户没拿到任何内容，退回冻结点数并以空结果收尾——客户端按
+				// 「未生成任何字幕」提示，不再走 all_channels_failed。
+				if (cost > 0) {
+					await refundTask({
+						userId: user.id,
+						refId,
+						note: "no speech recognised",
+						modelId: model.id,
+					});
+				}
+				return NextResponse.json({
+					text: "",
+					segments: [],
+					language: result.language ?? language ?? null,
+					channelId: routed.channel.id,
+				});
 			}
 			if (cost > 0) {
 				// Settle failing must not discard a transcript the upstream already

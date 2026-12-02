@@ -274,7 +274,8 @@ export const en = {
 	"captions.reading_file": "Reading caption file...",
 	"captions.importing": "Importing captions...",
 	"captions.import_result": "Imported {count} captions, skipped {skipped}",
-	"captions.no_captions_generated": "No captions generated",
+	"captions.no_captions_generated":
+		"No captions generated: no speech was recognised in the clip (music or background audio cannot be transcribed)",
 	// Transcription acceleration: decided per machine (discrete GPU → GPU,
 	// integrated / no GPU → CPU); can also be forced manually.
 	"captions.device": "Acceleration",
