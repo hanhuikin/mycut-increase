@@ -7,11 +7,19 @@ import { transcriptionService } from "@/services/transcription/service";
 import { insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
 import { DEFAULT_TRANSCRIPTION_SAMPLE_RATE } from "@/transcription/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
+import {
+	buildTranscriptionWindows,
+	offsetTranscriptionSegments,
+	TRANSCRIPTION_WINDOW_MERGE_GAP_SECONDS,
+	type SelectedTranscriptionTarget,
+} from "@/transcription/selection";
 import type {
 	CaptionChunk,
 	TranscriptionLanguage,
 	TranscriptionModelId,
+	TranscriptionSegment,
 } from "@/transcription/types";
+import { TICKS_PER_SECOND } from "@/wasm";
 
 /**
  * 字幕转写的全局任务状态。
@@ -43,6 +51,8 @@ export interface TranscriptionTask {
 	modelId: TranscriptionModelId;
 	/** Localised model name captured at start; cloud ids are not in the static list. */
 	modelLabel: string;
+	/** 发起转写时选中的片段摘要（如片段名或数量），用于任务列表区分各次转写。 */
+	targetSummary: string | null;
 	status: TranscriptionTaskStatus;
 	stage: TranscriptionStage | null;
 	/** 0–100；无进度概念的阶段为 null。 */
@@ -71,13 +81,15 @@ let activeRun: ActiveRun | null = null;
 
 interface TranscriptionQueueState {
 	tasks: TranscriptionTask[];
-	/** 发起一次转写；已有任务在跑时返回 null（Web Worker 只能串行）。 */
+	/** 发起一次转写；已有任务在跑或未选中有效音视频块时返回 null（Web Worker 只能串行）。 */
 	start: (args: {
 		editor: EditorCore;
 		projectId: string;
 		language: TranscriptionLanguage;
 		modelId: TranscriptionModelId;
 		modelLabel: string;
+		targets: SelectedTranscriptionTarget[];
+		targetSummary?: string | null;
 	}) => Promise<string | null>;
 	cancel: () => void;
 	removeTask: (id: string) => void;
@@ -101,8 +113,31 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 	(set, get) => ({
 		tasks: [],
 
-		start: async ({ editor, projectId, language, modelId, modelLabel }) => {
+		start: async ({
+			editor,
+			projectId,
+			language,
+			modelId,
+			modelLabel,
+			targets,
+			targetSummary,
+		}) => {
 			if (activeRun) return null;
+
+			const windows = buildTranscriptionWindows({
+				targets,
+				mergeGapTicks:
+					TRANSCRIPTION_WINDOW_MERGE_GAP_SECONDS * TICKS_PER_SECOND,
+			});
+			if (windows.length === 0) return null;
+
+			// 在第一个 await 前快照轨道与素材，避免转写途中选区变化影响本次任务。
+			const tracks = editor.scenes.getActiveScene().tracks;
+			const mediaAssets = editor.media.getAssets();
+			const totalWindowDuration = Math.max(
+				1,
+				windows.reduce((sum, window) => sum + window.duration, 0),
+			);
 
 			const id = newTaskId();
 			const run: ActiveRun = { id, aborted: false };
@@ -116,6 +151,7 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 						language,
 						modelId,
 						modelLabel,
+						targetSummary: targetSummary ?? null,
 						status: "running",
 						stage: "extracting_audio",
 						progress: null,
@@ -142,49 +178,86 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 			};
 
 			try {
-				// 转写只需要 16kHz 单声道：直接按目标格式提取并取回浮点 samples。
-				// 不走 WAV blob → decodeAudioData 的往返——长内容下那段解码是
-				// 无进度黑盒且内存峰值数倍于 samples 本身，曾表现为「准备音频中」
-				// 永远转圈。onElementProgress 让长时间轴的提取阶段有真实进度。
-				const { samples } = await extractTimelineAudioSamples({
-					tracks: editor.scenes.getActiveScene().tracks,
-					mediaAssets: editor.media.getAssets(),
-					totalDuration: editor.timeline.getTotalDuration(),
-					sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
-					channels: 1,
-					onProgress: (progress) => {
-						update({ stage: "extracting_audio", progress });
-					},
-					onElementProgress: (completed, total) => {
-						update({
-							stage: "extracting_audio",
-							progress: 10 + (80 * completed) / Math.max(1, total),
-						});
-					},
-				});
-				if (run.aborted) return null;
+				const allSegments: TranscriptionSegment[] = [];
+				let detectedLanguage: string | null = null;
+				let completedDuration = 0;
 
-				const result = await transcriptionService.transcribe({
-					audioData: samples,
-					language: language === "auto" ? undefined : language,
-					modelId,
-					sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
-					onProgress: (progress) => {
-						if (progress.status === "loading-model") {
-							update({ stage: "loading_model", progress: progress.progress });
-						} else if (progress.status === "transcribing") {
-							update({ stage: "transcribing", progress: progress.progress });
-						}
-					},
-					// 转写没有中断，只是换了设备继续；任务还在跑，由任务队列统一提示
-					onDeviceFallback: () => {
-						update({ usedCpuFallback: true });
-					},
-				});
-				if (run.aborted) return null;
+				for (const window of windows) {
+					if (run.aborted) return null;
+					const windowWeight = window.duration / totalWindowDuration;
+					const completedShare = completedDuration / totalWindowDuration;
+					const extractBase = completedShare * 100;
+					const extractSpan = windowWeight * 100;
+
+					// 仅提取当前窗口内选中的音视频块：跳过未选中素材解码，也不在片段前
+					// 填充整条时间轴的静音，缩短提取与转写耗时并避免云端 ASR 传输无效静音。
+					const { samples } = await extractTimelineAudioSamples({
+						tracks,
+						mediaAssets,
+						windowStart: window.startTime,
+						totalDuration: window.duration,
+						elementIds: new Set(window.elementIds),
+						sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
+						channels: 1,
+						onProgress: (progress) => {
+							update({
+								stage: "extracting_audio",
+								progress: extractBase + (extractSpan * progress) / 100,
+							});
+						},
+						onElementProgress: (completed, total) => {
+							const localProgress = 10 + (80 * completed) / Math.max(1, total);
+							update({
+								stage: "extracting_audio",
+								progress: extractBase + (extractSpan * localProgress) / 100,
+							});
+						},
+					});
+					if (run.aborted) return null;
+
+					const result = await transcriptionService.transcribe({
+						audioData: samples,
+						language: language === "auto" ? undefined : language,
+						modelId,
+						sampleRate: DEFAULT_TRANSCRIPTION_SAMPLE_RATE,
+						onProgress: (progress) => {
+							if (progress.status === "loading-model") {
+								update({ stage: "loading_model", progress: progress.progress });
+							} else if (progress.status === "transcribing") {
+								update({
+									stage: "transcribing",
+									progress:
+										completedShare * 100 + windowWeight * progress.progress,
+								});
+							}
+						},
+						// 转写没有中断，只是换了设备继续；任务还在跑，由任务队列统一提示
+						onDeviceFallback: () => {
+							update({ usedCpuFallback: true });
+						},
+					});
+					if (run.aborted) return null;
+
+					if (
+						!detectedLanguage &&
+						result.language &&
+						result.language !== "auto"
+					) {
+						detectedLanguage = result.language;
+					}
+
+					allSegments.push(
+						...offsetTranscriptionSegments({
+							segments: result.segments,
+							offsetSeconds: window.startTime / TICKS_PER_SECOND,
+							maxDurationSeconds: window.duration / TICKS_PER_SECOND,
+						}),
+					);
+					completedDuration += window.duration;
+				}
 
 				update({ stage: "generating_captions", progress: null });
-				const captions = buildCaptionChunks({ segments: result.segments });
+				const captions = buildCaptionChunks({ segments: allSegments });
 				if (captions.length === 0) {
 					update({
 						status: "failed",
@@ -209,10 +282,7 @@ export const useTranscriptionQueue = create<TranscriptionQueueState>(
 					progress: null,
 					captions,
 					inserted,
-					detectedLanguage:
-						result.language && result.language !== "auto"
-							? result.language
-							: null,
+					detectedLanguage,
 					finishedAt: nowIso(),
 				});
 			} catch (error) {

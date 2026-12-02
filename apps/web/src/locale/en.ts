@@ -308,6 +308,21 @@ export const en = {
 	"captions.cloud_sign_in_required":
 		"Sign in to use cloud transcription.",
 
+	// Transcribe the selected clips only: the panel must say so, and why it is blocked.
+	"captions.select_hint":
+		"Select the audio or video clips to transcribe on the timeline first; only the selected clips are transcribed.",
+	"captions.select_hint_none_selected":
+		"Select the audio or video clips to transcribe on the timeline first.",
+	"captions.select_hint_no_audio_video":
+		"The selection contains no audio or video clips (text, images, etc. cannot be transcribed).",
+	"captions.select_hint_muted":
+		"The selected clips are muted. Unmute them before transcribing.",
+	"captions.select_hint_no_audio":
+		"The selected video has no usable audio track (silent, or the audio was separated).",
+	"captions.selection_scope": "Transcribing: {names}",
+	"captions.selection_scope_more": "{names} and {count} more clips",
+	"captions.generate_for_selection": "Generate captions for selection",
+
 	// ===== AI Video generation =====
 	"ai_video.title": "AI Video",
 	"ai_video.prompt_label": "Video description",

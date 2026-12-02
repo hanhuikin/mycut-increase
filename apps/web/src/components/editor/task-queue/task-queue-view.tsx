@@ -326,6 +326,14 @@ export function TaskQueueView() {
 					{transcriptionLanguageLabel({ language: task.language, t })}
 					{task.usedCpuFallback && <> · {t["captions.device_cpu"]}</>}
 				</div>
+				{task.targetSummary && (
+					<div
+						className="text-muted-foreground mt-1 truncate text-[11px]"
+						title={task.targetSummary}
+					>
+						{task.targetSummary}
+					</div>
+				)}
 				{running && (
 					<>
 						<div className="text-muted-foreground mt-1 text-[11px]">

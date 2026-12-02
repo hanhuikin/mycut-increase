@@ -29,7 +29,7 @@ import type {
 import { insertCaptionChunksAsTextTrack } from "@/subtitles/insert";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { exportSrt, exportVtt } from "@/subtitles/export";
-import { mediaTimeFromSeconds } from "@/wasm";
+import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranscriptionQueue } from "@/transcription/task-store";
 import {
@@ -86,6 +86,39 @@ import { useBilling } from "@/services/billing/client";
 import { resolveModelLabel } from "@/services/ai-video/models";
 import { toast } from "sonner";
 import { isCaptionElement } from "@/subtitles/caption-element";
+import {
+	resolveSelectedTranscriptionTargets,
+	type TranscriptionSelectionReason,
+} from "@/transcription/selection";
+
+const SELECTION_HINT_KEYS: Record<
+	Exclude<TranscriptionSelectionReason, "ready">,
+	"captions.select_hint_none_selected" |
+		"captions.select_hint_no_audio_video" |
+		"captions.select_hint_muted" |
+		"captions.select_hint_no_audio"
+> = {
+	none_selected: "captions.select_hint_none_selected",
+	no_audio_video_selected: "captions.select_hint_no_audio_video",
+	selected_muted: "captions.select_hint_muted",
+	selected_has_no_audio: "captions.select_hint_no_audio",
+};
+
+function formatClipRange({
+	startSeconds,
+	durationSeconds,
+}: {
+	startSeconds: number;
+	durationSeconds: number;
+}): string {
+	const format = (seconds: number): string => {
+		const clamped = Math.max(0, seconds);
+		const m = Math.floor(clamped / 60);
+		const s = Math.floor(clamped % 60);
+		return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+	};
+	return `${format(startSeconds)}–${format(startSeconds + durationSeconds)}`;
+}
 
 const DIAGNOSTIC_BUTTON_VARIANT: Record<
 	DiagnosticSeverity,
@@ -231,6 +264,44 @@ export function Captions() {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const editor = useEditor();
+
+	// 只转写选中的音视频块：选区变化时实时重算可转写片段与阻塞原因。
+	const selectedElementRefs = useEditor((e) => e.selection.getSelectedElements());
+	const activeTracks = useEditor((e) => e.scenes.getActiveSceneOrNull()?.tracks ?? null);
+	const allMediaAssets = useEditor((e) => e.media.getAssets());
+	const selection = useMemo(
+		() =>
+			resolveSelectedTranscriptionTargets({
+				tracks: activeTracks,
+				mediaAssets: allMediaAssets,
+				selectedElements: selectedElementRefs,
+			}),
+		[activeTracks, allMediaAssets, selectedElementRefs],
+	);
+	const selectionScopeLabel = useMemo(() => {
+		if (selection.reason !== "ready") return null;
+		const names = selection.targets
+			.slice(0, 3)
+			.map(
+				(target) =>
+					`${target.name}（${formatClipRange({
+						startSeconds: target.startTime / TICKS_PER_SECOND,
+						durationSeconds: target.duration / TICKS_PER_SECOND,
+					})}）`,
+			)
+			.join("、");
+		const rest = selection.targets.length - 3;
+		return rest > 0
+			? t["captions.selection_scope_more"]
+					.replace("{names}", names)
+					.replace("{count}", String(rest))
+			: t["captions.selection_scope"].replace("{names}", names);
+	}, [selection, t]);
+	const canTranscribeSelection = selection.reason === "ready";
+	const selectionHint =
+		selection.reason === "ready"
+			? null
+			: t[SELECTION_HINT_KEYS[selection.reason]];
 
 	// 转写任务在全局 store 里跑：面板卸载/切换标签后仍继续，任务抽屉同源展示。
 	const transcriptionTasks = useTranscriptionQueue((state) => state.tasks);
@@ -390,13 +461,22 @@ export function Captions() {
 	};
 
 	const handleGenerateTranscript = () => {
-		if (!activeProjectId || anyRunning || cloudBlocked) return;
+		if (
+			!activeProjectId ||
+			anyRunning ||
+			cloudBlocked ||
+			!canTranscribeSelection
+		) {
+			return;
+		}
 		void startTranscription({
 			editor,
 			projectId: activeProjectId,
 			language: selectedLanguage,
 			modelId: selectedModel,
 			modelLabel: selectedModelLabel,
+			targets: selection.targets,
+			targetSummary: selectionScopeLabel ?? null,
 		});
 	};
 
@@ -871,27 +951,39 @@ export function Captions() {
 						</p>
 					)}
 
-					<div className="flex flex-col gap-2">
-						<div className="flex gap-2">
-							<Button
-								type="button"
-								className="flex-1"
-								onClick={handleGenerateTranscript}
-								disabled={
-									isProcessing ||
-									anyRunning ||
-									activeDiagnostics.length > 0 ||
-									cloudBlocked
-								}
-							>
-								{(isProcessing || anyRunning) && <Spinner className="mr-1" />}
-								{activeTask
-									? stepLabel
-									: isProcessing
-										? processing.step
-										: anyRunning
-											? t["captions.transcribing"]
-											: t["captions.generate"]}
+						{/* 转写范围：只转写时间轴上选中的音视频块，未选中时说明原因 */}
+						<div className="text-muted-foreground text-xs leading-relaxed">
+							<p>{t["captions.select_hint"]}</p>
+							{selectionHint && <p>{selectionHint}</p>}
+							{selectionScopeLabel && (
+								<p className="text-foreground">{selectionScopeLabel}</p>
+							)}
+						</div>
+
+						<div className="flex flex-col gap-2">
+							<div className="flex gap-2">
+								<Button
+									type="button"
+									className="flex-1"
+									onClick={handleGenerateTranscript}
+									disabled={
+										isProcessing ||
+										anyRunning ||
+										activeDiagnostics.length > 0 ||
+										cloudBlocked ||
+										!canTranscribeSelection
+									}
+								>
+									{(isProcessing || anyRunning) && <Spinner className="mr-1" />}
+									{activeTask
+										? stepLabel
+										: isProcessing
+											? processing.step
+											: anyRunning
+												? t["captions.transcribing"]
+												: canTranscribeSelection
+													? t["captions.generate_for_selection"]
+													: t["captions.generate"]}
 							</Button>
 							{activeTask && (
 								<Button type="button" variant="outline" onClick={handleCancel}>

@@ -384,6 +384,8 @@ export const extractTimelineAudioSamples = async ({
 	tracks,
 	mediaAssets,
 	totalDuration,
+	windowStart = 0,
+	elementIds,
 	onProgress,
 	sampleRate: targetSampleRate = SAMPLE_RATE,
 	channels: targetChannels = NUM_CHANNELS,
@@ -392,6 +394,10 @@ export const extractTimelineAudioSamples = async ({
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 	totalDuration: number;
+	/** 提取窗口起点（ticks），默认 0。 */
+	windowStart?: number;
+	/** 指定后仅提取这些元素，跳过未选中的音视频块。 */
+	elementIds?: ReadonlySet<string>;
 	onProgress?: (progress: number) => void;
 	sampleRate?: number;
 	channels?: number;
@@ -413,6 +419,8 @@ export const extractTimelineAudioSamples = async ({
 		tracks,
 		mediaAssets,
 		duration: totalDuration,
+		windowStart,
+		elementIds,
 		sampleRate: targetSampleRate,
 		channels: targetChannels,
 		onElementProgress,

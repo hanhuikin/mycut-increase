@@ -94,9 +94,12 @@ export interface AudibleElementCandidate {
 export function collectAudibleCandidates({
 	tracks,
 	mediaAssets,
+	elementIds,
 }: {
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
+	/** 指定后仅收集这些时间轴元素，用于按选中片段提取音频。 */
+	elementIds?: ReadonlySet<string>;
 }): AudibleElementCandidate[] {
 	const allTracks = [...tracks.overlay, tracks.main, ...tracks.audio];
 	const mediaMap = new Map(mediaAssets.map((a) => [a.id, a]));
@@ -106,6 +109,7 @@ export function collectAudibleCandidates({
 		if (canTrackHaveAudio(track) && track.muted) continue;
 
 		for (const element of track.elements) {
+			if (elementIds && !elementIds.has(element.id)) continue;
 			if (!canElementHaveAudio(element)) continue;
 			if (element.duration <= 0) continue;
 
@@ -137,12 +141,18 @@ export async function collectAudioElements({
 	tracks,
 	mediaAssets,
 	audioContext,
+	elementIds,
 }: {
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 	audioContext: AudioContext;
+	elementIds?: ReadonlySet<string>;
 }): Promise<CollectedAudioElement[]> {
-	const candidates = collectAudibleCandidates({ tracks, mediaAssets });
+	const candidates = collectAudibleCandidates({
+		tracks,
+		mediaAssets,
+		elementIds,
+	});
 	const mediaMap = new Map<string, MediaAsset>(
 		mediaAssets.map((media) => [media.id, media]),
 	);
@@ -626,34 +636,44 @@ export async function createTimelineAudioBuffer({
 	tracks,
 	mediaAssets,
 	duration,
+	windowStart = 0,
 	sampleRate = EXPORT_SAMPLE_RATE,
 	audioContext,
 	channels = 2,
 	onElementProgress,
+	elementIds,
 }: {
 	tracks: SceneTracks;
 	mediaAssets: MediaAsset[];
 	duration: number;
+	/** 提取窗口在时间轴上的起点（ticks）。默认 0 表示从时间轴开头混音。 */
+	windowStart?: number;
 	sampleRate?: number;
 	audioContext?: AudioContext;
 	/** 输出声道数。导出默认 2；纯分析场景（转写）传 1 可把最大分配减半。 */
 	channels?: number;
 	/** 每混完一个元素回调一次，供长内容进度展示。 */
 	onElementProgress?: (completed: number, total: number) => void;
+	/** 指定后仅混入这些元素，未选中的音视频既不解码也不混音。 */
+	elementIds?: ReadonlySet<string>;
 }): Promise<AudioBuffer | null> {
+	if (duration <= 0) return null;
+
 	const context = audioContext ?? createAudioContext({ sampleRate });
 
 	const audioElements = await collectAudioElements({
 		tracks,
 		mediaAssets,
 		audioContext: context,
+		elementIds,
 	});
 
 	if (audioElements.length === 0) return null;
 
 	const outputChannels = channels;
 	const durationSeconds = duration / TICKS_PER_SECOND;
-	const outputLength = Math.ceil(durationSeconds * sampleRate);
+	const windowStartSeconds = windowStart / TICKS_PER_SECOND;
+	const outputLength = Math.max(1, Math.ceil(durationSeconds * sampleRate));
 	const outputBuffer = context.createBuffer(
 		outputChannels,
 		outputLength,
@@ -688,6 +708,7 @@ export async function createTimelineAudioBuffer({
 			buffer: renderedBuffer ?? element.buffer,
 			trimStart: renderedBuffer ? 0 : element.trimStart,
 			retime: renderedBuffer ? undefined : element.retime,
+			windowStartSeconds,
 			outputBuffer,
 			outputLength,
 			sampleRate,
@@ -830,6 +851,7 @@ function mixAudioChannels({
 	buffer,
 	trimStart,
 	retime,
+	windowStartSeconds = 0,
 	outputBuffer,
 	outputLength,
 	sampleRate,
@@ -838,13 +860,16 @@ function mixAudioChannels({
 	buffer: AudioBuffer;
 	trimStart: number;
 	retime?: RetimeConfig;
+	windowStartSeconds?: number;
 	outputBuffer: AudioBuffer;
 	outputLength: number;
 	sampleRate: number;
 }): void {
 	const { startTime, duration: elementDuration } = element;
 
-	const outputStartSample = Math.floor(startTime * sampleRate);
+	const outputStartSample = Math.floor(
+		(startTime - windowStartSeconds) * sampleRate,
+	);
 	const renderedLength = Math.ceil(elementDuration * sampleRate);
 
 	const outputChannels = outputBuffer.numberOfChannels;
@@ -855,6 +880,7 @@ function mixAudioChannels({
 
 		for (let i = 0; i < renderedLength; i++) {
 			const outputIndex = outputStartSample + i;
+			if (outputIndex < 0) continue;
 			if (outputIndex >= outputLength) break;
 
 			const clipTime = i / sampleRate;

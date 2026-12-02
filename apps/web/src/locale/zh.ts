@@ -300,6 +300,16 @@ export const zh = {
 		"云端转写 {count} 点/次（每次上传约 4 分钟音频）。",
 	"captions.cloud_sign_in_required": "使用云端转写需要先登录。",
 
+	// 按选中片段转写：面板上需说明「只转写选中的音视频块」以及各阻塞原因
+	"captions.select_hint": "先在时间轴选中要转写的音视频块，只转写选中的片段。",
+	"captions.select_hint_none_selected": "请先在时间轴上选中要转写的音视频块。",
+	"captions.select_hint_no_audio_video": "选中的元素里没有音视频块（文字、图片等无法转写）。",
+	"captions.select_hint_muted": "选中的音视频块已静音，请先取消静音再转写。",
+	"captions.select_hint_no_audio": "选中的视频没有可用音轨（无声音或已分离音频）。",
+	"captions.selection_scope": "本次转写范围：{names}",
+	"captions.selection_scope_more": "{names} 等 {count} 个片段",
+	"captions.generate_for_selection": "生成选中片段字幕",
+
 	// ===== AI 视频生成 =====
 	"ai_video.title": "AI 视频",
 	"ai_video.prompt_label": "视频描述",
