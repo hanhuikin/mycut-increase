@@ -21,6 +21,12 @@ function getDb() {
 			// that 5s-polling API routes pile up behind a dead connection and
 			// surface as 19s/500s (e.g. session lookup during a DB restart).
 			connect_timeout: 5,
+			// Recycle sockets before the network/server silently drops them.
+			// A dead *idle* socket is only discovered when the next query is
+			// sent, and then hangs until the OS TCP timeout (~19s) — the same
+			// 19s/500 symptom connect_timeout prevents for new connections.
+			idle_timeout: 15,
+			max_lifetime: 60 * 30,
 		});
 		_db = drizzle(_client, { schema });
 	}
