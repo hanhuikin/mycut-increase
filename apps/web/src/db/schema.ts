@@ -219,9 +219,14 @@ export const generationTasks = appSchema.table(
 		modelId: text("model_id").notNull(),
 		prompt: text("prompt").default("").notNull(),
 		/**
-		 * Generation parameters — never image/video data.
+		 * Generation parameters — never video data or full-size images.
 		 * Video: mode/duration/resolution/aspect/audio.
 		 * Image: the same keys plus size/count/references (mode tells them apart).
+		 *
+		 * `imageThumbnails` are small (≤1024px WebP) preview renditions the
+		 * browser uploads after importing the results, so the task detail can
+		 * still show the pictures when the local asset mapping is gone. They
+		 * are detail-only: list responses strip them to keep polling small.
 		 */
 		params: jsonb("params")
 			.$type<{
@@ -240,6 +245,8 @@ export const generationTasks = appSchema.table(
 				count?: number;
 				/** Image tasks: reference images supplied (0 for text-to-image). */
 				references?: number;
+				/** Image tasks: data-URL previews, detail view only. */
+				imageThumbnails?: string[];
 			}>()
 			.default(sql`'{}'::jsonb`)
 			.notNull(),

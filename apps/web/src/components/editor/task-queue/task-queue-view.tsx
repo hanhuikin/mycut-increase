@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/utils/ui";
 import { useLocale } from "@/locale/locale-context";
@@ -118,6 +118,8 @@ export function TaskQueueView() {
 	// 大图预览状态放在这一层：TaskDetail 是内联组件，任务轮询重渲染时会被
 	// 重新挂载，放它内部的 state 会被重置（遮罩刚开就消失）。
 	const [detailPreviewUrl, setDetailPreviewUrl] = useState<string | null>(null);
+	// 服务端缩略图（本地映射缺失时的兜底）；同样放在内联组件之外。
+	const [detailThumbnails, setDetailThumbnails] = useState<string[]>([]);
 
 	// 本地转写任务按当前项目过滤：字幕只属于发起它的那个项目。
 	const localTasks = activeProjectId
@@ -143,6 +145,48 @@ export function TaskQueueView() {
 	const active = tasks.filter((task) => ACTIVE.has(task.status));
 	const finished = tasks.filter((task) => !ACTIVE.has(task.status));
 	const detail = tasks.find((task) => task.id === detailId) ?? null;
+
+	// 打开生图任务详情时取一次完整记录：列表响应刻意剥掉了缩略图，
+	// 避免 5 秒轮询把累积的预览图一遍遍传下来。
+	const detailTaskId = detail?.id ?? null;
+	const detailMode = detail?.params.mode;
+	const detailStatus = detail?.status;
+	useEffect(() => {
+		setDetailThumbnails([]);
+		if (
+			!detailTaskId ||
+			!isImageMode(detailMode) ||
+			detailStatus !== "succeeded"
+		) {
+			return;
+		}
+		let cancelled = false;
+		void fetch(`/api/ai/tasks/${encodeURIComponent(detailTaskId)}`)
+			.then(async (response) => (response.ok ? await response.json() : null))
+			.then((raw: unknown) => {
+				if (cancelled || typeof raw !== "object" || raw === null) return;
+				if (!("task" in raw) || typeof raw.task !== "object" || !raw.task) {
+					return;
+				}
+				if (!("params" in raw.task)) return;
+				const params = raw.task.params;
+				if (typeof params !== "object" || params === null) return;
+				if (!("imageThumbnails" in params)) return;
+				const thumbnails = params.imageThumbnails;
+				if (!Array.isArray(thumbnails)) return;
+				setDetailThumbnails(
+					thumbnails.filter(
+						(value): value is string => typeof value === "string",
+					),
+				);
+			})
+			.catch(() => {
+				// 缩略图只是兜底，取不到就退回本地映射/空态
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [detailTaskId, detailMode, detailStatus]);
 
 	// Storyboard shots collapse into one batch card; singles render flat.
 	const batches = new Map<string, GenerationTask[]>();
@@ -248,6 +292,7 @@ export function TaskQueueView() {
 			{detail && (
 				<TaskDetail
 					task={detail}
+					serverThumbnails={detailThumbnails}
 					onClose={() => setDetailId(null)}
 					onPreviewImage={setDetailPreviewUrl}
 				/>
@@ -507,10 +552,13 @@ export function TaskQueueView() {
 
 	function TaskDetail({
 		task,
+		serverThumbnails,
 		onClose,
 		onPreviewImage,
 	}: {
 		task: GenerationTask;
+		/** 服务端持久化的预览图；本地映射失效时用它兜底。 */
+		serverThumbnails: string[];
 		onClose: () => void;
 		/** 打开大图预览（状态由外层持有，避免轮询重渲染时被重置）。 */
 		onPreviewImage: (url: string) => void;
@@ -524,8 +572,9 @@ export function TaskQueueView() {
 		);
 		const mediaAssets = useEditor((e) => e.media.getAssets());
 
-		// 生图任务：素材文件在浏览器侧，按本地「任务 → 素材」映射取缩略图
-		const imageUrls =
+		// 生图任务：素材文件在浏览器侧，按本地「任务 → 素材」映射取缩略图；
+		// 映射缺失（换浏览器/换项目/清缓存）时退回服务端保存的小预览。
+		const localImageUrls =
 			isImageMode(task.params.mode) && task.status === "succeeded"
 				? (() => {
 						const cached = getImageTaskAssets(task.id);
@@ -538,6 +587,8 @@ export function TaskQueueView() {
 							.filter((url): url is string => Boolean(url));
 					})()
 				: [];
+		const imageUrls =
+			localImageUrls.length > 0 ? localImageUrls : serverThumbnails;
 
 		return (
 			<div className="bg-background absolute inset-0 z-10 flex flex-col">

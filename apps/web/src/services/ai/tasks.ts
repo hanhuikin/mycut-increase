@@ -31,6 +31,10 @@ import {
 const TASK_TIMEOUT_MS = 30 * 60 * 1000;
 /** Channel fallback attempts per task, mirroring the old client-side bound. */
 const MAX_ATTEMPTS = 25;
+/** Detail previews: a handful of small renditions, never the originals. */
+const MAX_TASK_THUMBNAILS = 4;
+/** ~1MB of base64 — a 1024px WebP is far smaller; reject anything unusual. */
+const MAX_THUMBNAIL_CHARS = 1_400_000;
 
 export interface TaskSubmitParams {
 	prompt: string;
@@ -731,12 +735,13 @@ export async function listTasks({
 	for (const row of active) {
 		await syncTask({ userId, task: row });
 	}
-	return await db
+	const rows = await db
 		.select()
 		.from(generationTasks)
 		.where(eq(generationTasks.userId, userId))
 		.orderBy(desc(generationTasks.createdAt))
 		.limit(limit);
+	return rows.map(withoutImageThumbnails);
 }
 
 export async function getTask({
@@ -881,6 +886,59 @@ export async function recordImageTask({
 		finishedAt: now,
 	});
 	return id;
+}
+
+/**
+ * Attach the browser-made preview renditions to a finished image task.
+ * Ownership, status and mode are re-checked here — the client supplies the
+ * pixels, but which row they land on is never client-trusted.
+ */
+export async function setTaskImageThumbnails({
+	userId,
+	id,
+	thumbnails,
+}: {
+	userId: string;
+	id: string;
+	thumbnails: string[];
+}): Promise<boolean> {
+	const clean = thumbnails
+		.filter(
+			(value) =>
+				value.startsWith("data:image/") && value.length <= MAX_THUMBNAIL_CHARS,
+		)
+		.slice(0, MAX_TASK_THUMBNAILS);
+	if (clean.length === 0) return false;
+
+	const rows = await db
+		.select({ params: generationTasks.params, status: generationTasks.status })
+		.from(generationTasks)
+		.where(and(eq(generationTasks.id, id), eq(generationTasks.userId, userId)))
+		.limit(1);
+	const row = rows[0];
+	if (!row || row.status !== "succeeded") return false;
+	const mode = row.params.mode;
+	if (mode !== "text-to-image" && mode !== "image-to-image") return false;
+
+	await db
+		.update(generationTasks)
+		.set({
+			params: { ...row.params, imageThumbnails: clean },
+			updatedAt: new Date(),
+		})
+		.where(and(eq(generationTasks.id, id), eq(generationTasks.userId, userId)));
+	return true;
+}
+
+/**
+ * The list poll runs every 5s; preview renditions belong to the detail view.
+ * Strip them here so accumulated thumbnails never bloat the poll payload.
+ */
+function withoutImageThumbnails(task: TGenerationTask): TGenerationTask {
+	if (!task.params.imageThumbnails) return task;
+	const params = { ...task.params };
+	delete params.imageThumbnails;
+	return { ...task, params };
 }
 
 export { isTerminal, TERMINAL };

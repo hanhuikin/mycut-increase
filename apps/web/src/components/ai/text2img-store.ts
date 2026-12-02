@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { textToImage } from "@/services/ai-tools";
 import { rememberImageTaskAssets } from "@/services/ai/image-task-assets";
+import { saveTaskImageThumbnails } from "@/services/ai/task-image-thumbnails";
 import { resolveImageRequestSize } from "./image-size";
 import {
 	type Img2ImgAspectRatio,
@@ -225,6 +226,7 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 
 		let imported = 0;
 		const importedAssetIds: string[] = [];
+		const importedFiles: File[] = [];
 		const results: Text2ImgResult[] = [...placeholders];
 		let history = [...get().history];
 		for (let i = 0; i < placeholders.length; i++) {
@@ -243,7 +245,10 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 				file,
 				name: file.name,
 			});
-			if (assetId) importedAssetIds.push(assetId);
+			if (assetId) {
+				importedAssetIds.push(assetId);
+				importedFiles.push(file);
+			}
 			results[i] = {
 				key: placeholders[i].key,
 				status: "done",
@@ -272,6 +277,10 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 				taskId: outcome.taskId,
 				projectId: deps.projectId,
 				assetIds: importedAssetIds,
+			});
+			void saveTaskImageThumbnails({
+				taskId: outcome.taskId,
+				files: importedFiles,
 			});
 		}
 

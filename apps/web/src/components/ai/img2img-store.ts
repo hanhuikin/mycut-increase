@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { multiImageToImage } from "@/services/ai-tools";
 import { rememberImageTaskAssets } from "@/services/ai/image-task-assets";
+import { saveTaskImageThumbnails } from "@/services/ai/task-image-thumbnails";
 import { compressImageToDataUrl } from "@/utils/image";
 import { resolveImageRequestSize } from "./image-size";
 
@@ -256,6 +257,7 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 			return;
 		}
 		const importedAssetIds: string[] = [];
+		const importedFiles: File[] = [];
 		for (let i = 0; i < placeholders.length; i++) {
 			const file = files[i];
 			if (!file) {
@@ -268,7 +270,10 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 				continue;
 			}
 			const assetId = await deps.importAsset({ file, name: file.name });
-			if (assetId) importedAssetIds.push(assetId);
+			if (assetId) {
+				importedAssetIds.push(assetId);
+				importedFiles.push(file);
+			}
 			results[i] = {
 				key: placeholders[i].key,
 				status: "done",
@@ -285,6 +290,10 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 				taskId: outcome.taskId,
 				projectId: deps.projectId,
 				assetIds: importedAssetIds,
+			});
+			void saveTaskImageThumbnails({
+				taskId: outcome.taskId,
+				files: importedFiles,
 			});
 		}
 
