@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 import {
 	Dialog,
 	DialogContent,
@@ -40,7 +41,7 @@ import {
 	type Img2ImgSlot,
 } from "./img2img-store";
 import { resolveImageRequestSize } from "./image-size";
-import { IMG2IMG_MODEL_OPTIONS } from "./image-model-options";
+import { deriveImg2ImgModelOptions } from "./image-model-options";
 import { ParamChip, SizeHint, SizeInput } from "./param-controls";
 import { cn } from "@/utils/ui";
 
@@ -158,10 +159,9 @@ export function MultiImg2ImgDialog({
 		sizePreset,
 		customSize,
 	});
-	// 模型选项只展示 billing 已收录的（渠道/价格已配置的才会出现）
-	const modelOptions = IMG2IMG_MODEL_OPTIONS.filter(
-		(option) => billing.models.get(option.id) != null,
-	);
+	// 模型选项由 billing 目录按 id 前缀动态派生：管理员新增「多图参考」模型
+	// （ai-tools-img2img*）并配好渠道后自动出现，前端零改动
+	const modelOptions = deriveImg2ImgModelOptions(billing.models);
 	const canGenerate =
 		!running &&
 		activeProject != null &&
@@ -209,11 +209,11 @@ export function MultiImg2ImgDialog({
 	const handleGenerate = () => {
 		if (!canGenerate) return;
 		void generate({
+			projectId: activeProject?.metadata.id,
 			importAsset,
-			onFinished: (imported) => {
-				if (imported > 0) {
-					void billing.refreshBalance();
-				}
+			onFinished: () => {
+				// 成功结算、失败退款都会改变余额与冻结额，两种情况都要刷新
+				void billing.refreshBalance();
 			},
 		});
 	};
@@ -252,6 +252,7 @@ export function MultiImg2ImgDialog({
 										key={option.id}
 										type="button"
 										disabled={running}
+										title={option.label}
 										className={cn(
 											"rounded-full border px-2 py-0.5 text-[10px] transition-colors disabled:opacity-50",
 											modelId === option.id
@@ -260,7 +261,7 @@ export function MultiImg2ImgDialog({
 										)}
 										onClick={() => setModelId(option.id)}
 									>
-										{t[option.labelKey]}
+										{option.labelKey ? t[option.labelKey] : option.label}
 									</button>
 								))}
 							</div>
@@ -612,43 +613,55 @@ export function MultiImg2ImgDialog({
 											</div>
 										);
 									}
-									const url = result.assetId
-										? assetUrlById(result.assetId)
-										: null;
+									const assetId = result.assetId;
+									const url = assetId ? assetUrlById(assetId) : null;
 									return (
 										<div
 											key={result.key}
 											className="relative h-[66px] w-[88px] shrink-0 overflow-hidden rounded-lg border"
 										>
 											{url && (
-												// eslint-disable-next-line @next/next/no-img-element
-												<img
-													src={url}
-													alt={result.name}
-													className="size-full object-cover"
-												/>
+												// 缩略图本体可点：hover 显示放大提示，点开大图预览
+												<button
+													type="button"
+													aria-label={t["ai_img2img.res_preview"]}
+													title={t["ai_img2img.res_preview"]}
+													className="group absolute inset-0 cursor-zoom-in"
+													onClick={() => setPreviewUrl(url)}
+												>
+													{/* eslint-disable-next-line @next/next/no-img-element */}
+													<img
+														src={url}
+														alt={result.name}
+														className="size-full object-cover transition-transform group-hover:scale-105"
+													/>
+													<span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[16px] text-white/0 transition-colors group-hover:bg-black/25 group-hover:text-white/90">
+														⤢
+													</span>
+												</button>
 											)}
-											<div className="absolute inset-x-0 bottom-0 flex justify-around bg-black/60 py-0.5 text-[9px] text-zinc-300">
+											<div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-around bg-black/60 py-0.5 text-[9px] text-zinc-300">
 												{url && (
 													<button
 														type="button"
+														className="pointer-events-auto"
 														onClick={() => setPreviewUrl(url)}
 													>
 														{t["ai_img2img.res_preview"]}
 													</button>
 												)}
-												{result.assetId && (
+												{assetId && (
 													<button
 														type="button"
-														onClick={() =>
-															onInsertTimeline(result.assetId as string)
-														}
+														className="pointer-events-auto"
+														onClick={() => onInsertTimeline(assetId)}
 													>
 														{t["ai_img2img.res_insert"]}
 													</button>
 												)}
 												<button
 													type="button"
+													className="pointer-events-auto"
 													disabled={running}
 													onClick={handleGenerate}
 												>
@@ -683,25 +696,12 @@ export function MultiImg2ImgDialog({
 				}}
 			/>
 
-			{/* 大图预览 */}
-			{previewUrl && (
-				<div
-					className="fixed inset-0 z-100 flex items-center justify-center bg-black/80 p-6"
-					onClick={() => setPreviewUrl(null)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape") setPreviewUrl(null);
-					}}
-					role="button"
-					tabIndex={0}
-				>
-					{/* eslint-disable-next-line @next/next/no-img-element */}
-					<img
-						src={previewUrl}
-						alt=""
-						className="max-h-full max-w-full rounded-lg object-contain"
-					/>
-				</div>
-			)}
+			{/* 大图预览（与素材库共用同一弹层） */}
+			<ImageLightbox
+				url={previewUrl}
+				onClose={() => setPreviewUrl(null)}
+				label={t["ai_img2img.res_preview"]}
+			/>
 			</>
 	);
 }

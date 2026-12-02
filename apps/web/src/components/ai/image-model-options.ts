@@ -4,22 +4,47 @@ import type { LocaleKey } from "@/locale";
 
 /**
  * 生图对话框的「模型」选项 = ai_models 里的系统模型 id（kind=tool，
- * image family）。每个 id 决定渠道路由与计费单价；界面按
- * billing.models 是否收录来过滤，没配渠道/价格的模型不出现。
+ * image family），按 id 前缀分能力：`ai-tools-text2img*` 文生图、
+ * `ai-tools-img2img*` 多图参考。管理员在模型配置/渠道里新增映射后，
+ * billing 目录收录即自动出现在对话框，前端无需改代码。
  */
 
 export interface ImageModelOption {
 	id: string;
-	labelKey: LocaleKey;
+	/** billing 模型的展示名（DB label）。 */
+	label: string;
+	/** 可选的 i18n 覆盖；缺省用 DB label。 */
+	labelKey?: LocaleKey;
 }
 
-/** 文生图可选模型：Seedream（国内优先）、Gemini（海外）。 */
-export const TEXT2IMG_MODEL_OPTIONS: ImageModelOption[] = [
-	{ id: "ai-tools-text2img", labelKey: "ai_t2i.model_seedream" },
-	{ id: "ai-tools-text2img-gemini", labelKey: "ai_t2i.model_gemini" },
-];
+/** 既有选项的 i18n 名（早期已翻译的三个）。 */
+const LABEL_OVERRIDES: Record<string, LocaleKey> = {
+	"ai-tools-text2img": "ai_t2i.model_seedream",
+	"ai-tools-text2img-gemini": "ai_t2i.model_gemini",
+	"ai-tools-img2img-multi": "ai_img2img.model_seedream_multi",
+};
 
-/** 多图参考生图可选模型：要求上游支持 ≥2 张参考图（Seedream 多图融合）。 */
-export const IMG2IMG_MODEL_OPTIONS: ImageModelOption[] = [
-	{ id: "ai-tools-img2img-multi", labelKey: "ai_img2img.model_seedream_multi" },
-];
+function deriveOptions(
+	models: Map<string, { id: string; label: string }>,
+	prefix: "ai-tools-text2img" | "ai-tools-img2img",
+): ImageModelOption[] {
+	return [...models.values()]
+		.filter((model) => model.id.startsWith(prefix))
+		.map((model) => ({
+			id: model.id,
+			label: model.label,
+			labelKey: LABEL_OVERRIDES[model.id],
+		}));
+}
+
+export function deriveText2ImgModelOptions(
+	models: Map<string, { id: string; label: string }>,
+): ImageModelOption[] {
+	return deriveOptions(models, "ai-tools-text2img");
+}
+
+export function deriveImg2ImgModelOptions(
+	models: Map<string, { id: string; label: string }>,
+): ImageModelOption[] {
+	return deriveOptions(models, "ai-tools-img2img");
+}

@@ -73,6 +73,10 @@ export const modelinkProtocol: Protocol = {
 					? input.images[0]
 					: input.images
 				: undefined;
+		// response_format 只有火山格式（Seedream）认：它的默认是临时 url 直链，
+		// 浏览器跨域取不到。OpenAI 格式（GPT Image / Gemini / SenseNova）默认
+		// 就回 b64_json，并且会以 "Unknown parameter" 直接 400 拒绝该字段。
+		const isVolcengine = /\/volcengine\//.test(base);
 		const response = await fetch(`${base}/images/generations`, {
 			method: "POST",
 			headers: {
@@ -84,8 +88,7 @@ export const modelinkProtocol: Protocol = {
 				prompt: input.prompt,
 				n: input.count,
 				size: input.size,
-				// 固定 b64：默认的临时 url 直链会被浏览器 CORS 拦截，无法转存
-				response_format: "b64_json",
+				...(isVolcengine ? { response_format: "b64_json" } : {}),
 				...(image !== undefined ? { image } : {}),
 			}),
 		});
@@ -211,5 +214,75 @@ export const modelinkProtocol: Protocol = {
 			};
 		}
 		return { state: "pending" };
+	},
+};
+
+/**
+ * Same Modelink relay, but reference-image jobs go to `/images/edits` —
+ * the OpenAI-format image-edit endpoint (GPT Image / SenseNova families).
+ * `/images/generations` rejects a reference `images` array on these models.
+ * Text-to-image models should stay on the plain `modelink` protocol.
+ */
+export const modelinkEditsProtocol: Protocol = {
+	...modelinkProtocol,
+	id: "modelink-edits",
+	label: "七牛 Modelink Edits",
+
+	async generateImage(input: GenerateImageInput): Promise<GenerateImageResult> {
+		const base = trimBase(input.baseUrl) || DEFAULT_BASE;
+		if (!input.images?.length) {
+			throw new Error("该模型仅支持参考图生图（/images/edits）");
+		}
+		// SenseNova and MiniMax document `images` as `{ image_url }` objects;
+		// the GPT / Gemini families take the plain data-URL strings.
+		const objectImages =
+			input.model.startsWith("sensenova/") ||
+			input.model.startsWith("minimax/");
+		const response = await fetch(`${base}/images/edits`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${input.apiKey}`,
+			},
+			body: JSON.stringify({
+				model: input.model,
+				prompt: input.prompt,
+				n: input.count,
+				size: input.size,
+				images: objectImages
+					? input.images.map((image_url) => ({ image_url }))
+					: input.images,
+			}),
+		});
+		if (!response.ok) {
+			throw new Error(
+				`Modelink 图片编辑失败 (${response.status}): ${await response.text()}`,
+			);
+		}
+		const payload = await readJson(response);
+		let items: unknown;
+		if (payload && typeof payload === "object" && "data" in payload) {
+			items = payload.data;
+		}
+		if (!Array.isArray(items)) {
+			throw new Error(
+				`Modelink 图片编辑返回异常: ${JSON.stringify(payload)}`,
+			);
+		}
+		const dataUrls: string[] = [];
+		for (const item of items) {
+			if (!item || typeof item !== "object") continue;
+			if ("b64_json" in item && typeof item.b64_json === "string") {
+				dataUrls.push(`data:image/png;base64,${item.b64_json}`);
+			} else if ("url" in item && typeof item.url === "string") {
+				dataUrls.push(item.url);
+			}
+		}
+		if (dataUrls.length === 0) {
+			throw new Error(
+				`Modelink 图片编辑返回了空结果: ${JSON.stringify(payload)}`,
+			);
+		}
+		return { dataUrls };
 	},
 };

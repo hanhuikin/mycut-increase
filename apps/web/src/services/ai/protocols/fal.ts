@@ -1,4 +1,6 @@
 import {
+	type GenerateImageInput,
+	type GenerateImageResult,
 	type JobFamily,
 	type JobHandle,
 	type JobInput,
@@ -14,6 +16,122 @@ import {
 } from "./types";
 
 const DEFAULT_BASE = "https://queue.fal.run";
+
+/** fal 队列上的异步生图：单次 HTTP 请求内 submit → 轮询 → 转存 b64 的预算。 */
+const FAL_IMAGE_BUDGET_MS = 110_000;
+const FAL_IMAGE_POLL_STEP_MS = 4_000;
+
+/** fal 生图端点接受的宽高比；按请求尺寸取最近的一个。 */
+const FAL_ASPECT_RATIOS: Array<[string, number]> = [
+	["1:1", 1],
+	["21:9", 21 / 9],
+	["16:9", 16 / 9],
+	["3:2", 1.5],
+	["4:3", 4 / 3],
+	["5:4", 1.25],
+	["4:5", 0.8],
+	["3:4", 0.75],
+	["2:3", 2 / 3],
+	["9:16", 9 / 16],
+];
+
+function aspectRatioForSize(size: string): string {
+	const [width, height] = size.split("x").map(Number);
+	if (!width || !height) return "1:1";
+	const ratio = width / height;
+	let best = "1:1";
+	let bestDiff = Number.POSITIVE_INFINITY;
+	for (const [name, value] of FAL_ASPECT_RATIOS) {
+		const diff = Math.abs(Math.log(ratio / value));
+		if (diff < bestDiff) {
+			bestDiff = diff;
+			best = name;
+		}
+	}
+	return best;
+}
+
+function resolutionForSize(size: string): "1K" | "2K" {
+	const [width, height] = size.split("x").map(Number);
+	return Math.max(width, height) <= 1280 ? "1K" : "2K";
+}
+
+/**
+ * Where a queue-hosted image model takes references and how its task polls.
+ *
+ * Kling's Image 4.0 splits modes into two paths and always renders at 2K+;
+ * its O1 model takes text and references on one path and polls under the
+ * `kling-image` family root; O3 splits modes like 4.0 but shares that root.
+ * Gemini / Nano Banana keep the older convention: an `/edit` twin path, with
+ * status under the path without `/edit`.
+ */
+type FalImageFamily =
+	| "kling-v4"
+	| "kling-o1"
+	| "kling-o3"
+	| "nano-banana"
+	| "gemini"
+	| "generic";
+
+interface FalImagePathInfo {
+	family: FalImageFamily;
+	pollRoot: string;
+	/** References ride on the same path instead of an `/edit` twin. */
+	unifiedInput: boolean;
+	/** Whether this request should send `image_urls`. */
+	sendsImages: boolean;
+}
+
+function falImagePathInfo({
+	model,
+	hasImages,
+}: {
+	model: string;
+	hasImages: boolean;
+}): FalImagePathInfo {
+	const isEdit =
+		model.endsWith("/edit") || model.endsWith("/image-to-image");
+	const family: FalImageFamily = model.startsWith("kling/v4/")
+		? "kling-v4"
+		: model.startsWith("fal-ai/kling-image/o1")
+			? "kling-o1"
+			: model.startsWith("fal-ai/kling-image/o3")
+				? "kling-o3"
+				: model.startsWith("google/nano-banana")
+					? "nano-banana"
+					: model.startsWith("fal-ai/gemini")
+						? "gemini"
+						: "generic";
+	const unifiedInput = family === "kling-o1";
+	// Kling's O1/O3 tasks poll under the shared `kling-image` root.
+	const pollRoot =
+		family === "kling-o1" || family === "kling-o3"
+			? "fal-ai/kling-image"
+			: model.endsWith("/edit")
+				? model.slice(0, -"/edit".length)
+				: model;
+	return {
+		family,
+		pollRoot,
+		unifiedInput,
+		sendsImages: isEdit || (unifiedInput && hasImages),
+	};
+}
+
+/** Kling Image 4.0's resolution ladder starts at 2K; the rest take 1K/2K. */
+function imageResolution({
+	family,
+	size,
+}: {
+	family: FalImageFamily;
+	size: string;
+}): string {
+	return family === "kling-v4" ? "2K" : resolutionForSize(size);
+}
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /**
  * Video vendors behind the fal queue, each with its own input schema. Qiniu's
@@ -390,6 +508,109 @@ export const falProtocol: Protocol = {
 		}
 
 		return { state: "failed", error: "fal.ai 任务完成但未找到结果文件" };
+	},
+
+	// Queue-hosted image models (Gemini / Nano Banana / Kling) as a
+	// synchronous call: submit → poll inside this request → fetch the
+	// vendor URL server-side and hand back data URLs (the signed URLs are
+	// 7-day links the browser cannot fetch cross-origin). The channel maps
+	// the path for the mode (`/edit` or `/image-to-image` twins, or one
+	// unified path for Kling O1).
+	async generateImage(input: GenerateImageInput): Promise<GenerateImageResult> {
+		const base = trimBase(input.baseUrl) || DEFAULT_BASE;
+		const pathInfo = falImagePathInfo({
+			model: input.model,
+			hasImages: Boolean(input.images?.length),
+		});
+		// Kling Image 4.0 validates image_urls as public HTTP(S) URLs — a
+		// locally picked reference (data: URL) can never pass; fail with the
+		// reason instead of a cryptic upstream 400.
+		if (
+			pathInfo.family === "kling-v4" &&
+			input.images?.some((url) => !/^https?:\/\//i.test(url))
+		) {
+			throw new Error(
+				"Kling Image 4.0 图生图仅支持公网 http(s) 图片链接，不支持本地图片；请改用其他模型",
+			);
+		}
+		const body: Record<string, unknown> = {
+			prompt: input.prompt,
+			aspect_ratio: aspectRatioForSize(input.size),
+			resolution: imageResolution({ family: pathInfo.family, size: input.size }),
+		};
+		if (pathInfo.sendsImages && input.images?.length) {
+			body.image_urls = input.images;
+		}
+
+		const dataUrls: string[] = [];
+		const deadline = Date.now() + FAL_IMAGE_BUDGET_MS;
+		for (let index = 0; index < input.count; index++) {
+			// 预算不够再出一轮时，返回已到手的（调用方按少返处理）
+			if (index > 0 && deadline - Date.now() < FAL_IMAGE_BUDGET_MS / 3) break;
+
+			const submitted = await fetch(`${base}/${input.model}`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Key ${input.apiKey}`,
+				},
+				body: JSON.stringify(body),
+			});
+			if (!submitted.ok) {
+				throw new Error(
+					`fal.ai 生图提交失败 (${submitted.status}): ${await submitted.text()}`,
+				);
+			}
+			const payload = await readJson(submitted);
+			const jobId =
+				pickFirstString(payload, [["request_id"]]) ??
+				pickFirstString(payload, [["status_url"]])?.match(/requests\/([^/]+)/)?.[1] ??
+				"";
+			if (!jobId) {
+				throw new Error(`fal.ai 生图返回异常: ${JSON.stringify(payload)}`);
+			}
+
+			let imageUrl: string | null = null;
+			let failure: string | null = null;
+			while (Date.now() < deadline) {
+				await sleep(FAL_IMAGE_POLL_STEP_MS);
+				const status = await fetch(
+					`${base}/${pathInfo.pollRoot}/requests/${encodeURIComponent(jobId)}/status`,
+					{ headers: { Authorization: `Key ${input.apiKey}` } },
+				);
+				const state = await readJson(status).catch(() => null);
+				// 网关约定：detail 存在即失败（即使 status 是 COMPLETED）
+				const detail = pickFirstString(state, [["detail", "msg"]]);
+				if (detail) {
+					failure = `fal.ai: ${detail}`;
+					break;
+				}
+				const queued = pickFirstString(state, [["status"]]) ?? "";
+				if (queued !== "COMPLETED") continue;
+				imageUrl =
+					pickFirstString(state, [
+						["result", "images", 0, "url"],
+						["images", 0, "url"],
+					]) ?? null;
+				if (!imageUrl) {
+					failure = "fal.ai 生图完成但未找到图片";
+				}
+				break;
+			}
+			if (!imageUrl) {
+				throw new Error(failure ?? "fal.ai 生图超时，请稍后重试");
+			}
+
+			const response = await fetch(imageUrl);
+			if (!response.ok) {
+				throw new Error(`下载生图结果失败 (${response.status})`);
+			}
+			const buffer = Buffer.from(await response.arrayBuffer());
+			dataUrls.push(
+				`data:${response.headers.get("content-type") || "image/png"};base64,${buffer.toString("base64")}`,
+			);
+		}
+		return { dataUrls };
 	},
 
 	// fal exposes its model catalogue at GET /models (`Key` auth). It also

@@ -818,5 +818,70 @@ export async function userOwnsVideoUrl({
 	return rows.length > 0;
 }
 
+/**
+ * Record a synchronous image generation in the same task list the video queue
+ * uses. The vendor call has already finished by the time we get here — the
+ * row is written straight to a terminal status, so the list needs no polling
+ * logic for it.
+ */
+export async function recordImageTask({
+	userId,
+	modelId,
+	prompt,
+	mode,
+	size,
+	count,
+	references,
+	status,
+	channelId,
+	protocol,
+	refId,
+	cost,
+	errorSummary,
+}: {
+	userId: string;
+	modelId: string;
+	prompt: string;
+	mode: "text-to-image" | "image-to-image";
+	size: string;
+	count: number;
+	references: number;
+	status: "succeeded" | "failed";
+	channelId: string | null;
+	protocol: string | null;
+	refId: string;
+	cost: number;
+	errorSummary?: string;
+}): Promise<string> {
+	const now = new Date();
+	const id = crypto.randomUUID();
+	await db.insert(generationTasks).values({
+		id,
+		userId,
+		modelId,
+		prompt: prompt.slice(0, 2000),
+		params: {
+			mode,
+			duration: "auto",
+			resolution: size,
+			aspect: null,
+			audio: false,
+			size,
+			count,
+			references,
+		},
+		status,
+		channelId,
+		protocol,
+		refId,
+		pointsFrozen: cost,
+		pointsSettled: status === "succeeded" ? cost : null,
+		errorSummary: errorSummary ?? null,
+		startedAt: now,
+		finishedAt: now,
+	});
+	return id;
+}
+
 export { isTerminal, TERMINAL };
 export type { TGenerationTask };

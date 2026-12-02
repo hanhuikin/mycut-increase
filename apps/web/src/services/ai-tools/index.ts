@@ -156,6 +156,8 @@ export interface MultiImageToImageResult {
 	success: boolean;
 	/** 生成的图片文件（已从 data: 链接转存）。 */
 	files?: File[];
+	/** 服务端任务 id（任务列表留痕用；留痕失败时为 null）。 */
+	taskId?: string | null;
 	error?: string;
 }
 
@@ -194,6 +196,8 @@ export interface TextToImageResult {
 	success: boolean;
 	/** 生成的图片文件（已从 data: 链接转存）。 */
 	files?: File[];
+	/** 服务端任务 id（任务列表留痕用；留痕失败时为 null）。 */
+	taskId?: string | null;
 	error?: string;
 }
 
@@ -219,7 +223,12 @@ async function generateViaImageRoute({
 	imageSize: string;
 	count?: number;
 	images?: string[];
-}): Promise<{ success: boolean; files?: File[]; error?: string }> {
+}): Promise<{
+	success: boolean;
+	files?: File[];
+	taskId?: string | null;
+	error?: string;
+}> {
 	try {
 		const response = await fetch("/api/ai/image/generate", {
 			method: "POST",
@@ -273,7 +282,14 @@ async function generateViaImageRoute({
 				}),
 			);
 		}
-		return { success: true, files };
+		const taskId =
+			typeof payload === "object" &&
+			payload !== null &&
+			"taskId" in payload &&
+			typeof payload.taskId === "string"
+				? payload.taskId
+				: null;
+		return { success: true, files, taskId };
 	} catch (error) {
 		console.error("生图失败:", error);
 		return {

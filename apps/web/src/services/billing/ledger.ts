@@ -7,6 +7,7 @@ import {
 	isNotNull,
 	isNull,
 	lte,
+	ne,
 	sql,
 } from "drizzle-orm";
 import { db } from "@/db";
@@ -289,8 +290,12 @@ export async function freezeForTask({
 
 /**
  * Book the actual usage against a frozen amount; the difference flows back
- * automatically because settle writes +（frozen − actual). No-op when nothing
- * was frozen. Idempotent per refId.
+ * automatically because settle writes +（frozen − actual). The row is written
+ * even when the difference is zero: that zero-value row is the marker that
+ * closes the freeze for `getFrozenAmount` and the orphan sweep. Per-call jobs
+ * (image/tool) settle at exactly the frozen amount, so without it their
+ * successful charges would look reserved forever and later be refunded by the
+ * 24h sweep. Idempotent per refId.
  */
 export async function settleTask({
 	userId,
@@ -317,13 +322,13 @@ export async function settleTask({
 		)
 		.limit(1);
 	const frozen = frozenRows[0] ? -frozenRows[0].amount : 0;
-	const diff = frozen - actual;
-	if (diff <= 0) {
+	if (frozen <= 0) {
 		return;
 	}
+	// >0 refunds the unused part; 0 closes the freeze; <0 charges an overage.
 	await appendEntry({
 		userId,
-		amount: diff,
+		amount: frozen - actual,
 		kind: "settle",
 		refId,
 		note,
@@ -456,7 +461,7 @@ export async function sweepOrphanFreezes({
 /**
  * Attribute upstream-reported token usage to the job's freeze row — the
  * per-model/per-user aggregation reads freezes, so the usage lands there
- * instead of on a settle row that may not exist (pricePerCall models).
+ * instead of on the settle row (which is zero for pricePerCall models).
  */
 export async function setFreezeTokens({
 	refId,
@@ -556,7 +561,14 @@ export async function listTransactions({
 			createdAt: creditLedger.createdAt,
 		})
 		.from(creditLedger)
-		.where(eq(creditLedger.userId, userId))
+		.where(
+			and(
+				eq(creditLedger.userId, userId),
+				// Zero-value settle rows only close a freeze (marker); they are
+				// bookkeeping, not a money movement worth showing in the feed.
+				ne(creditLedger.amount, 0),
+			),
+		)
 		.orderBy(desc(creditLedger.createdAt))
 		.limit(limit);
 }

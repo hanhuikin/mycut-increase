@@ -1,7 +1,7 @@
 import { arkProtocol } from "./ark";
 import { defineJsonProtocol } from "./declarative";
 import { falProtocol } from "./fal";
-import { modelinkProtocol } from "./modelink";
+import { modelinkEditsProtocol, modelinkProtocol } from "./modelink";
 import {
 	type JobFamily,
 	type Protocol,
@@ -87,6 +87,7 @@ export const PROTOCOLS: Protocol[] = [
 	atlasProtocol,
 	wavespeedProtocol,
 	modelinkProtocol,
+	modelinkEditsProtocol,
 ];
 
 export function getProtocol(id: string): Protocol | undefined {

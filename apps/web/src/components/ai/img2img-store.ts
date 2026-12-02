@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { multiImageToImage } from "@/services/ai-tools";
+import { rememberImageTaskAssets } from "@/services/ai/image-task-assets";
 import { compressImageToDataUrl } from "@/utils/image";
 import { resolveImageRequestSize } from "./image-size";
 
@@ -89,6 +90,8 @@ export type Img2ImgResult = {
 };
 
 export interface Img2ImgGenerateDeps {
+	/** 当前项目 id：用于把「任务 → 素材」映射记在本地（任务详情取缩略图）。 */
+	projectId?: string;
 	/** 把完成的 File 存入项目素材库，返回资产 id。 */
 	importAsset: (args: { file: File; name: string }) => Promise<string | null>;
 	/** 一批全部结束（无论成败）后回调，n = 成功入库张数。 */
@@ -252,6 +255,7 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 			deps.onFinished?.(0);
 			return;
 		}
+		const importedAssetIds: string[] = [];
 		for (let i = 0; i < placeholders.length; i++) {
 			const file = files[i];
 			if (!file) {
@@ -264,6 +268,7 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 				continue;
 			}
 			const assetId = await deps.importAsset({ file, name: file.name });
+			if (assetId) importedAssetIds.push(assetId);
 			results[i] = {
 				key: placeholders[i].key,
 				status: "done",
@@ -272,6 +277,15 @@ export const useImg2ImgStore = create<Img2ImgState>((set, get) => ({
 			};
 			imported += 1;
 			set({ results: [...results] });
+		}
+
+		// 把「任务 → 入库素材」记在本地，任务详情用它显示缩略图
+		if (outcome.taskId && deps.projectId && importedAssetIds.length > 0) {
+			rememberImageTaskAssets({
+				taskId: outcome.taskId,
+				projectId: deps.projectId,
+				assetIds: importedAssetIds,
+			});
 		}
 
 		set({ running: false });

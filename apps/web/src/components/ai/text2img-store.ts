@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { textToImage } from "@/services/ai-tools";
+import { rememberImageTaskAssets } from "@/services/ai/image-task-assets";
 import { resolveImageRequestSize } from "./image-size";
 import {
 	type Img2ImgAspectRatio,
@@ -14,7 +15,7 @@ import {
  */
 
 export const TEXT2IMG_MODEL_ID = "ai-tools-text2img";
-/** 文生图第二模型：海外 Gemini 3 Pro Image（七牛海外·生图渠道）。 */
+/** 文生图第二模型：Gemini 3 Pro Image（国内同步优先，海外同步兜底）。 */
 export const TEXT2IMG_GEMINI_MODEL_ID = "ai-tools-text2img-gemini";
 
 /** 会话级历史上限；素材库才是结果的持久层。 */
@@ -114,6 +115,8 @@ export interface Text2ImgHistoryItem {
 export interface Text2ImgGenerateDeps {
 	/** 界面语言：决定风格后缀文案。 */
 	locale: "zh" | "en";
+	/** 当前项目 id：用于把「任务 → 素材」映射记在本地（任务详情取缩略图）。 */
+	projectId?: string;
 	/** 把完成的 File 存入项目素材库，返回资产 id。 */
 	importAsset: (args: { file: File; name: string }) => Promise<string | null>;
 	/** 一批全部结束（无论成败）后回调，n = 成功入库张数。 */
@@ -221,6 +224,7 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 		}
 
 		let imported = 0;
+		const importedAssetIds: string[] = [];
 		const results: Text2ImgResult[] = [...placeholders];
 		let history = [...get().history];
 		for (let i = 0; i < placeholders.length; i++) {
@@ -239,6 +243,7 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 				file,
 				name: file.name,
 			});
+			if (assetId) importedAssetIds.push(assetId);
 			results[i] = {
 				key: placeholders[i].key,
 				status: "done",
@@ -259,6 +264,15 @@ export const useText2ImgStore = create<Text2ImgState>((set, get) => ({
 				...history,
 			].slice(0, TEXT2IMG_HISTORY_CAP);
 			set({ results: [...results], history });
+		}
+
+		// 把「任务 → 入库素材」记在本地，任务详情用它显示缩略图
+		if (outcome.taskId && deps.projectId && importedAssetIds.length > 0) {
+			rememberImageTaskAssets({
+				taskId: outcome.taskId,
+				projectId: deps.projectId,
+				assetIds: importedAssetIds,
+			});
 		}
 
 		set({ running: false });

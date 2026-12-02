@@ -7,6 +7,7 @@ import {
 	hasModelGrant,
 } from "@/services/admin/models";
 import { familyForKind, resolveChannelChain } from "@/services/admin/channels";
+import { recordImageTask } from "@/services/ai/tasks";
 import {
 	countFreezesToday,
 	freezeForTask,
@@ -159,17 +160,18 @@ async function postHandler(request: NextRequest) {
 	}
 
 	const failures: string[] = [];
+	const imageMode = images.length > 0 ? "image-to-image" : "text-to-image";
 	for (const routed of attempts) {
 		try {
-		const generated = await routed.protocol.generateImage?.({
-			model: routed.upstreamModel,
-			apiKey: routed.apiKey,
-			baseUrl: routed.baseUrl,
-			prompt,
-			size,
-			count,
-			...(images.length > 0 ? { images } : {}),
-		});
+			const generated = await routed.protocol.generateImage?.({
+				model: routed.upstreamModel,
+				apiKey: routed.apiKey,
+				baseUrl: routed.baseUrl,
+				prompt,
+				size,
+				count,
+				...(images.length > 0 ? { images } : {}),
+			});
 			if (!generated || generated.dataUrls.length === 0) {
 				throw new Error("供应商返回了空结果");
 			}
@@ -181,9 +183,32 @@ async function postHandler(request: NextRequest) {
 					modelId: model.id,
 				});
 			}
+			// 同步生图也在任务列表留痕（与视频任务同一张表）。
+			// taskId 回给前端，用于把「任务 → 入库素材」记到本地映射。
+			let taskId: string | null = null;
+			try {
+				taskId = await recordImageTask({
+					userId: user.id,
+					modelId: model.id,
+					prompt,
+					mode: imageMode,
+					size,
+					count: generated.dataUrls.length,
+					references: images.length,
+					status: "succeeded",
+					channelId: routed.channel.id,
+					protocol: routed.protocol.id,
+					refId,
+					cost,
+				});
+			} catch (error) {
+				// 留痕失败不该让已经出图的用户请求失败
+				console.error("recordImageTask failed:", error);
+			}
 			return NextResponse.json({
 				dataUrls: generated.dataUrls,
 				channelId: routed.channel.id,
+				taskId,
 			});
 		} catch (error) {
 			failures.push(
@@ -200,6 +225,24 @@ async function postHandler(request: NextRequest) {
 			modelId: model.id,
 		});
 	}
+
+	await recordImageTask({
+		userId: user.id,
+		modelId: model.id,
+		prompt,
+		mode: imageMode,
+		size,
+		count,
+		references: images.length,
+		status: "failed",
+		channelId: null,
+		protocol: null,
+		refId,
+		cost,
+		errorSummary: failures[0] ?? "所有渠道生成失败",
+	}).catch((error: unknown) => {
+		console.error("recordImageTask failed:", error);
+	});
 
 	return NextResponse.json(
 		{ error: "all_channels_failed", details: failures },

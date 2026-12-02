@@ -37,6 +37,10 @@ export interface GenerationTask {
 		resolution?: string;
 		aspect?: string | null;
 		audio?: boolean;
+		/** 生图任务：请求尺寸 "WxH" / 本次张数 / 参考图张数。 */
+		size?: string;
+		count?: number;
+		references?: number;
 	};
 	status:
 		| "submitting"

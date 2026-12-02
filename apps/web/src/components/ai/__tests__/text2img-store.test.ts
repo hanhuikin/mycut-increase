@@ -59,8 +59,8 @@ describe("会话历史上限", () => {
 	});
 });
 
-describe("请求尺寸换算（Seedream 最低像素要求）", () => {
-	test("面积已达标：原样返回", () => {
+describe("请求尺寸换算（各上游尺寸约束取交集：≥92 万像素 + 32 倍数 + ≤1536）", () => {
+	test("面积已达标：按 32 倍数取整返回", () => {
 		expect(
 			resolveImageRequestSize({ aspectRatio: "1:1", sizePreset: 1024, customSize: null }),
 		).toEqual({ w: 1024, h: 1024 });
@@ -69,14 +69,17 @@ describe("请求尺寸换算（Seedream 最低像素要求）", () => {
 		).toEqual({ w: 1536, h: 1536 });
 	});
 
-	test("面积不足：保持比例放大到 ≥92 万像素", () => {
+	test("面积不足：保持比例放大到 ≥92 万像素，且每边 32 的倍数", () => {
 		const size = resolveImageRequestSize({
 			aspectRatio: "16:9",
 			sizePreset: 1024,
 			customSize: null,
 		});
-		// 1024x576（59 万）→ 1280x720（92.16 万）
-		expect(size).toEqual({ w: 1280, h: 720 });
+		// 1024x576（59 万）→ 放大并取整到 32 倍数
+		expect(size.w * size.h).toBeGreaterThanOrEqual(MIN_IMAGE_PIXELS);
+		expect(size.w % 32).toBe(0);
+		expect(size.h % 32).toBe(0);
+		expect(size.w / size.h).toBeCloseTo(16 / 9, 1);
 
 		const portrait = resolveImageRequestSize({
 			aspectRatio: "3:4",
@@ -84,10 +87,10 @@ describe("请求尺寸换算（Seedream 最低像素要求）", () => {
 			customSize: null,
 		});
 		expect(portrait.w * portrait.h).toBeGreaterThanOrEqual(MIN_IMAGE_PIXELS);
-		expect(portrait.w / portrait.h).toBeCloseTo(3 / 4, 2);
+		expect(Math.abs(portrait.w / portrait.h - 3 / 4)).toBeLessThan(0.05);
 	});
 
-	test("自定义尺寸同样放大", () => {
+	test("自定义尺寸同样取整放大", () => {
 		const size = resolveImageRequestSize({
 			aspectRatio: "1:1",
 			sizePreset: "custom",

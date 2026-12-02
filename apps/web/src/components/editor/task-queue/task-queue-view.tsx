@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { cn } from "@/utils/ui";
 import { useLocale } from "@/locale/locale-context";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { getImageTaskAssets } from "@/services/ai/image-task-assets";
 import { useBilling } from "@/services/billing/client";
 import { useEditor } from "@/editor/use-editor";
 import {
@@ -25,6 +27,11 @@ import { type GenerationTask, useTaskQueue } from "./provider";
  */
 
 const ACTIVE = new Set(["submitting", "queued", "generating"]);
+
+/** 同步生图任务与视频任务共用一张表，参数行展示方式不同。 */
+function isImageMode(mode: string | undefined): boolean {
+	return mode === "text-to-image" || mode === "image-to-image";
+}
 
 /** 本地时区的完整时间戳：YYYY-MM-DD HH:mm:ss（任务提交时刻）。 */
 function formatDateTime(iso: string): string {
@@ -108,6 +115,9 @@ export function TaskQueueView() {
 		(state) => state.insertTask,
 	);
 	const [detailId, setDetailId] = useState<string | null>(null);
+	// 大图预览状态放在这一层：TaskDetail 是内联组件，任务轮询重渲染时会被
+	// 重新挂载，放它内部的 state 会被重置（遮罩刚开就消失）。
+	const [detailPreviewUrl, setDetailPreviewUrl] = useState<string | null>(null);
 
 	// 本地转写任务按当前项目过滤：字幕只属于发起它的那个项目。
 	const localTasks = activeProjectId
@@ -235,7 +245,19 @@ export function TaskQueueView() {
 				</>
 			)}
 
-			{detail && <TaskDetail task={detail} onClose={() => setDetailId(null)} />}
+			{detail && (
+				<TaskDetail
+					task={detail}
+					onClose={() => setDetailId(null)}
+					onPreviewImage={setDetailPreviewUrl}
+				/>
+			)}
+
+			<ImageLightbox
+				url={detailPreviewUrl}
+				onClose={() => setDetailPreviewUrl(null)}
+				label={t["task_queue.preview_image"]}
+			/>
 		</PanelView>
 	);
 
@@ -374,10 +396,28 @@ export function TaskQueueView() {
 				)}
 				<div className="text-muted-foreground mt-1.5 flex items-center justify-between text-[11px]">
 					<span>
-						{task.params.resolution} · {task.params.aspect ?? "16:9"} ·{" "}
-						{typeof task.params.duration === "number"
-							? `${task.params.duration}s`
-							: "auto"}
+						{isImageMode(task.params.mode) ? (
+							<>
+								{task.params.size ?? task.params.resolution} ·{" "}
+								{t["task_queue.image_count"].replace(
+									"{n}",
+									String(task.params.count ?? 1),
+								)}
+								{task.params.references
+									? ` · ${t["task_queue.image_references"].replace(
+											"{n}",
+											String(task.params.references),
+										)}`
+									: null}
+							</>
+						) : (
+							<>
+								{task.params.resolution} · {task.params.aspect ?? "16:9"} ·{" "}
+								{typeof task.params.duration === "number"
+									? `${task.params.duration}s`
+									: "auto"}
+							</>
+						)}
 					</span>
 					{task.status === "succeeded" && importedAssets.has(task.id) && (
 						<span>{t["task_queue.in_library"]}</span>
@@ -468,14 +508,37 @@ export function TaskQueueView() {
 	function TaskDetail({
 		task,
 		onClose,
+		onPreviewImage,
 	}: {
 		task: GenerationTask;
 		onClose: () => void;
+		/** 打开大图预览（状态由外层持有，避免轮询重渲染时被重置）。 */
+		onPreviewImage: (url: string) => void;
 	}) {
 		const isBatch = Boolean(task.batchId);
 		const batchImportable =
 			isBatch && task.batchId && doneShots(task.batchId) > 0;
 		const [importingId, setImportingId] = useState<string | null>(null);
+		const projectId = useEditor(
+			(e) => e.project.getActiveOrNull()?.metadata.id ?? null,
+		);
+		const mediaAssets = useEditor((e) => e.media.getAssets());
+
+		// 生图任务：素材文件在浏览器侧，按本地「任务 → 素材」映射取缩略图
+		const imageUrls =
+			isImageMode(task.params.mode) && task.status === "succeeded"
+				? (() => {
+						const cached = getImageTaskAssets(task.id);
+						if (!cached || cached.projectId !== projectId) return [];
+						return cached.assetIds
+							.map(
+								(assetId) =>
+									mediaAssets.find((asset) => asset.id === assetId)?.url,
+							)
+							.filter((url): url is string => Boolean(url));
+					})()
+				: [];
+
 		return (
 			<div className="bg-background absolute inset-0 z-10 flex flex-col">
 				<div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
@@ -490,6 +553,30 @@ export function TaskQueueView() {
 					</button>
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 text-xs">
+					{imageUrls.length > 0 && (
+						<div className="mb-3 flex flex-wrap gap-1.5">
+							{imageUrls.map((url, index) => (
+								<button
+									key={`${task.id}-${index}`}
+									type="button"
+									title={t["task_queue.preview_image"]}
+									aria-label={t["task_queue.preview_image"]}
+									className="group relative size-20 cursor-zoom-in overflow-hidden rounded-lg border"
+									onClick={() => onPreviewImage(url)}
+								>
+									{/* eslint-disable-next-line @next/next/no-img-element */}
+									<img
+										src={url}
+										alt=""
+										className="size-full object-cover transition-transform group-hover:scale-105"
+									/>
+									<span className="absolute inset-0 flex items-center justify-center bg-black/0 text-[16px] text-white/0 transition-colors group-hover:bg-black/25 group-hover:text-white/90">
+										⤢
+									</span>
+								</button>
+							))}
+						</div>
+					)}
 					{task.status === "succeeded" && task.videoUrl && (
 						// eslint-disable-next-line jsx-a11y/media-has-caption -- raw generated clip has no captions
 						<video
@@ -513,16 +600,40 @@ export function TaskQueueView() {
 						<span>
 							{task.params.mode === "image-to-video"
 								? t["task_queue.mode_i2v"]
-								: t["task_queue.mode_t2v"]}
+								: task.params.mode === "text-to-image"
+									? t["task_queue.mode_t2i"]
+									: task.params.mode === "image-to-image"
+										? t["task_queue.mode_i2i"]
+										: t["task_queue.mode_t2v"]}
 						</span>
 						<span className="text-muted-foreground">
-							{t["task_queue.duration_resolution"]}
+							{isImageMode(task.params.mode)
+								? t["task_queue.image_size"]
+								: t["task_queue.duration_resolution"]}
 						</span>
 						<span>
-							{typeof task.params.duration === "number"
-								? `${task.params.duration}s`
-								: "auto"}{" "}
-							· {task.params.resolution} · {task.params.aspect ?? "16:9"}
+							{isImageMode(task.params.mode) ? (
+								<>
+									{task.params.size ?? task.params.resolution} ·{" "}
+									{t["task_queue.image_count"].replace(
+										"{n}",
+										String(task.params.count ?? 1),
+									)}
+									{task.params.references
+										? ` · ${t["task_queue.image_references"].replace(
+												"{n}",
+												String(task.params.references),
+											)}`
+										: null}
+								</>
+							) : (
+								<>
+									{typeof task.params.duration === "number"
+										? `${task.params.duration}s`
+										: "auto"}{" "}
+									· {task.params.resolution} · {task.params.aspect ?? "16:9"}
+								</>
+							)}
 						</span>
 						<span className="text-muted-foreground">
 							{t["task_queue.submitted_at"]}

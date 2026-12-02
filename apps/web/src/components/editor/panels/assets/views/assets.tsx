@@ -7,6 +7,7 @@ import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { toast } from "sonner";
 import {
 	ContextMenu,
@@ -87,6 +88,8 @@ export function MediaView() {
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
+	/** 点击素材卡打开的图片大图预览。 */
+	const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
 
 	const processFiles = async ({ files }: { files: File[] }) => {
 		if (!files || files.length === 0) return;
@@ -310,6 +313,7 @@ export function MediaView() {
 							mode={mediaViewMode}
 							onRemove={handleRemove}
 							selectMode={selectMode}
+							onPreview={setPreviewAsset}
 						/>
 						{selectMode && (
 							<Img2ImgBatchBar
@@ -324,6 +328,12 @@ export function MediaView() {
 					</SelectableSurface>
 				)}
 			</PanelView>
+
+			<ImageLightbox
+				url={previewAsset?.url ?? null}
+				onClose={() => setPreviewAsset(null)}
+				label={t["media.preview"]}
+			/>
 		</>
 	);
 }
@@ -438,6 +448,7 @@ function MediaAssetDraggable({
 	variant,
 	isRounded,
 	isDraggable = true,
+	onPreview,
 }: {
 	item: MediaAsset;
 	preview: React.ReactNode;
@@ -445,6 +456,8 @@ function MediaAssetDraggable({
 	isRounded?: boolean;
 	/** 多选模式下禁用拖拽与点击插入，点击只做选中切换。 */
 	isDraggable?: boolean;
+	/** 点击图片打开大图预览（仅图片素材；多选模式下不传）。 */
+	onPreview?: (asset: MediaAsset) => void;
 }) {
 	const editor = useEditor();
 	const { t } = useLocale();
@@ -473,10 +486,31 @@ function MediaAssetDraggable({
 		});
 	};
 
+	// 图片素材：预览区可点开大图（视频仍走原来的拖拽/添加）
+	const previewNode =
+		onPreview && item.type === "image" && item.url ? (
+			<div
+				className="size-full cursor-zoom-in"
+				role="button"
+				tabIndex={-1}
+				aria-label={t["media.preview"]}
+				title={t["media.preview"]}
+				onClick={(event) => {
+					// 不要冒泡到选择层，避免点击预览顺带改动选中态
+					event.stopPropagation();
+					onPreview(item);
+				}}
+			>
+				{preview}
+			</div>
+		) : (
+			preview
+		);
+
 	return (
 		<DraggableItem
 			name={item.name}
-			preview={preview}
+			preview={previewNode}
 			dragData={{
 				id: item.id,
 				type: "media",
@@ -549,6 +583,7 @@ function MediaItemList({
 	mode,
 	onRemove,
 	selectMode = false,
+	onPreview,
 }: {
 	items: MediaAsset[];
 	mode: MediaViewMode;
@@ -561,6 +596,8 @@ function MediaItemList({
 	}) => void;
 	/** 多选模式：点击素材=切换选中（不触发插入时间轴）。 */
 	selectMode?: boolean;
+	/** 点击图片打开大图预览。 */
+	onPreview?: (asset: MediaAsset) => void;
 }) {
 	const isGrid = mode === "grid";
 	const { handleItemClick } = useSelectionContext();
@@ -607,6 +644,7 @@ function MediaItemList({
 								variant={isGrid ? "card" : "compact"}
 								isRounded={isGrid ? false : undefined}
 								isDraggable={!selectMode}
+								onPreview={selectMode ? undefined : onPreview}
 							/>
 							{selectMode && (
 								<span

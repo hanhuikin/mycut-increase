@@ -218,14 +218,28 @@ export const generationTasks = appSchema.table(
 		batchIndex: integer("batch_index"),
 		modelId: text("model_id").notNull(),
 		prompt: text("prompt").default("").notNull(),
-		/** {mode,duration,resolution,aspect,audio,cameraMovement} — no image data. */
+		/**
+		 * Generation parameters — never image/video data.
+		 * Video: mode/duration/resolution/aspect/audio.
+		 * Image: the same keys plus size/count/references (mode tells them apart).
+		 */
 		params: jsonb("params")
 			.$type<{
-				mode: "text-to-video" | "image-to-video";
+				mode:
+					| "text-to-video"
+					| "image-to-video"
+					| "text-to-image"
+					| "image-to-image";
 				duration: number | "auto";
 				resolution: string;
 				aspect: string | null;
 				audio: boolean;
+				/** Image tasks: request size "WxH". */
+				size?: string;
+				/** Image tasks: images produced in this call. */
+				count?: number;
+				/** Image tasks: reference images supplied (0 for text-to-image). */
+				references?: number;
 			}>()
 			.default(sql`'{}'::jsonb`)
 			.notNull(),
@@ -308,8 +322,8 @@ export const creditLedger = appSchema.table(
 		seconds: integer("seconds"),
 		/**
 		 * Upstream-reported token usage, written onto the freeze row once the
-		 * vendor reports it (usage attribution reads freeze rows — settle rows
-		 * don't exist for pricePerCall models). Null when unreported.
+		 * vendor reports it (usage attribution reads freeze rows — pricePerCall
+		 * models settle with a zero-value marker row). Null when unreported.
 		 */
 		tokens: integer("tokens"),
 		note: text("note").default("").notNull(),
