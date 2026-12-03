@@ -12,9 +12,10 @@ export interface AdminModelConfig {
 	label: string;
 	/**
 	 * `local` runs in the browser; `asr` is cloud speech-to-text (audio in,
-	 * text out); `audio` is generated music/sound.
+	 * text out); `audio` is generated music/sound; `llm` is a chat model
+	 * (prompt assist and other text-in/text-out helpers).
 	 */
-	kind: "video" | "tool" | "audio" | "local" | "asr";
+	kind: "video" | "tool" | "audio" | "local" | "asr" | "llm";
 	modes: VideoGenMode[];
 	supportsAudio: boolean;
 	/**

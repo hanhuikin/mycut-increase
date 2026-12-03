@@ -44,6 +44,7 @@ import {
 	type Img2ImgAspectRatio,
 } from "./img2img-store";
 import { ParamChip, SizeHint, SizeInput } from "./param-controls";
+import { PromptAssistButton } from "./prompt-assist-button";
 import { cn } from "@/utils/ui";
 
 const ASPECTS: Img2ImgAspectRatio[] = ["1:1", "16:9", "3:4", "9:16"];
@@ -132,6 +133,8 @@ export function Text2ImgDialog({
 	const [advOpen, setAdvOpen] = useState(false);
 	const [draftW, setDraftW] = useState("1024");
 	const [draftH, setDraftH] = useState("1024");
+	// ✨ AI 增强流式期间为 true：禁用 textarea 与生成按钮
+	const [assistBusy, setAssistBusy] = useState(false);
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
 	// 打开自定义弹层时，以当前生效尺寸作为草稿初值（避免 effect 里同步 setState）
@@ -156,6 +159,7 @@ export function Text2ImgDialog({
 
 	const canGenerate =
 		!running &&
+		!assistBusy &&
 		activeProject != null &&
 		prompt.trim().length > 0 &&
 		model != null &&
@@ -207,7 +211,7 @@ export function Text2ImgDialog({
 	};
 
 	const handleGenerate = () => {
-		if (!canGenerate) return;
+		if (!canGenerate || assistBusy) return;
 		runGenerate();
 	};
 
@@ -280,17 +284,27 @@ export function Text2ImgDialog({
 						</section>
 					)}
 
-					{/* ① 提示词（灵感 chips · ⌘↵ 生成） */}
+					{/* ① 提示词（✨ AI 增强 · 灵感 chips · ⌘↵ 生成） */}
 					<section>
 						<div className="text-muted-foreground mx-0.5 mb-1 flex items-center justify-between text-[10px]">
 							<span>{t["ai_t2i.prompt_label"]}</span>
-							<span>{prompt.length}/2000</span>
+							<span className="flex items-center gap-1.5">
+								<PromptAssistButton
+									target="t2i"
+									value={prompt}
+									onChangeValue={setPrompt}
+									disabled={running}
+									onBusyChange={setAssistBusy}
+								/>
+								{prompt.length}/2000
+							</span>
 						</div>
 						<textarea
 							value={prompt}
 							maxLength={2000}
 							placeholder={t["ai_t2i.prompt_placeholder"]}
 							className="border-border focus:ring-ring placeholder:text-muted-foreground/70 min-h-[90px] w-full resize-none rounded-lg border bg-transparent px-2 py-2 text-[11px] leading-relaxed outline-none"
+							disabled={running || assistBusy}
 							onChange={(event) => setPrompt(event.target.value)}
 							onKeyDown={(event) => {
 								if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

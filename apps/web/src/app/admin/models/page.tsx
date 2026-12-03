@@ -40,6 +40,7 @@ const KIND_LABEL_KEY: Record<string, LocaleKey> = {
 	audio: "admin.models.kind_audio",
 	local: "admin.models.kind_local",
 	asr: "admin.models.kind_asr",
+	llm: "admin.models.kind_llm",
 };
 
 /**

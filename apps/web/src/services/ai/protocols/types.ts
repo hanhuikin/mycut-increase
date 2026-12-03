@@ -17,16 +17,23 @@ export type Resolution = "480p" | "720p" | "1080p";
  * `asr` is speech-to-text: a synchronous audio→text call, distinct from
  * `audio` (music generation), which is an async job returning a URL.
  */
-export type JobFamily = "video" | "image" | "audio" | "asr";
+export type JobFamily = "video" | "image" | "audio" | "asr" | "llm";
 
-export const JOB_FAMILIES: JobFamily[] = ["video", "image", "audio", "asr"];
+export const JOB_FAMILIES: JobFamily[] = [
+	"video",
+	"image",
+	"audio",
+	"asr",
+	"llm",
+];
 
 export function isJobFamily(value: unknown): value is JobFamily {
 	return (
 		value === "video" ||
 		value === "image" ||
 		value === "audio" ||
-		value === "asr"
+		value === "asr" ||
+		value === "llm"
 	);
 }
 
@@ -135,6 +142,24 @@ export interface TranscribeResult {
 	language?: string;
 }
 
+/** One OpenAI-style chat message. */
+export interface ChatMessage {
+	role: "system" | "user";
+	content: string;
+}
+
+/** A streaming chat-completion request; text arrives through `onDelta`. */
+export interface ChatStreamInput {
+	/** Upstream model name — the channel's mapping for this model. */
+	model: string;
+	apiKey: string;
+	baseUrl: string;
+	messages: ChatMessage[];
+	/** Abort with the caller (client disconnects cancel the upstream call). */
+	signal?: AbortSignal;
+	onDelta: (delta: string) => void;
+}
+
 /** Upstream-reported consumption for one finished job, when the vendor gives it. */
 export interface UsageStats {
 	promptTokens?: number;
@@ -214,6 +239,12 @@ export interface Protocol {
 	 * transcription endpoint implement it.
 	 */
 	transcribe?(input: TranscribeInput): Promise<TranscribeResult>;
+	/**
+	 * Streaming OpenAI-style chat completion. Vendors with a
+	 * `/chat/completions` endpoint implement it; deltas arrive through
+	 * `onDelta` and the resolved value is the full concatenated text.
+	 */
+	chatStream?(input: ChatStreamInput): Promise<{ text: string }>;
 }
 
 /** Strip trailing slashes so paths concatenate cleanly. */

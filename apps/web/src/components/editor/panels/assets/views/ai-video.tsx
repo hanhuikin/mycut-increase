@@ -30,6 +30,7 @@ import {
 	useBilling,
 } from "@/services/billing/client";
 import { BalanceChip, RedeemForm } from "@/components/billing/balance-chip";
+import { PromptAssistButton } from "@/components/ai/prompt-assist-button";
 import { useTaskQueue } from "@/components/editor/task-queue/provider";
 import { useAssetsPanelStore } from "../assets-panel-store";
 import { generateUUID } from "@/utils/id";
@@ -177,6 +178,8 @@ export function AIVideoView() {
 	);
 
 	const [isGenerating, setIsGenerating] = useState(false);
+	// ✨ AI 增强流式期间为 true：禁用提示词/运动描述 textarea 与生成按钮
+	const [assistBusy, setAssistBusy] = useState(false);
 	const [progress, setProgress] = useState("");
 
 	const billing = useBilling();
@@ -580,6 +583,7 @@ export function AIVideoView() {
 
 	const isGenerateDisabled =
 		isGenerating ||
+		assistBusy ||
 		taskQueue.activeCount >= 3 ||
 		proLocked ||
 		// The catalogue loads asynchronously; nothing to run until it lands.
@@ -965,9 +969,18 @@ export function AIVideoView() {
 
 						{!isStoryboard && (
 							<div className="flex flex-col gap-1.5">
-								<Label htmlFor="ai-video-prompt">
-									{t["ai_video.prompt_label"]}
-								</Label>
+								<div className="flex items-center justify-between">
+									<Label htmlFor="ai-video-prompt">
+										{t["ai_video.prompt_label"]}
+									</Label>
+									<PromptAssistButton
+										target="t2v"
+										value={prompt}
+										onChangeValue={setPrompt}
+										disabled={isGenerating}
+										onBusyChange={setAssistBusy}
+									/>
+								</div>
 								<textarea
 									id="ai-video-prompt"
 									className="min-h-[100px] w-full resize-y rounded-md border bg-background px-3 py-2 text-sm"
@@ -975,7 +988,7 @@ export function AIVideoView() {
 									value={prompt}
 									onChange={(e) => setPrompt(e.target.value)}
 									rows={4}
-									disabled={isGenerating}
+									disabled={isGenerating || assistBusy}
 								/>
 							</div>
 						)}
@@ -1149,9 +1162,19 @@ export function AIVideoView() {
 								</div>
 
 								<div className="flex flex-col gap-1.5">
-									<Label htmlFor="ai-video-motion">
-										{t["ai_video.motion_prompt_label"]}
-									</Label>
+									<div className="flex items-center justify-between">
+										<Label htmlFor="ai-video-motion">
+											{t["ai_video.motion_prompt_label"]}
+										</Label>
+										<PromptAssistButton
+											target="motion"
+											value={motionPrompt}
+											onChangeValue={setMotionPrompt}
+											disabled={isGenerating}
+											context={prompt}
+											onBusyChange={setAssistBusy}
+										/>
+									</div>
 									<textarea
 										id="ai-video-motion"
 										className="min-h-[72px] w-full resize-y rounded-md border bg-background px-3 py-2 text-sm"
@@ -1159,7 +1182,7 @@ export function AIVideoView() {
 										value={motionPrompt}
 										onChange={(e) => setMotionPrompt(e.target.value)}
 										rows={3}
-										disabled={isGenerating}
+										disabled={isGenerating || assistBusy}
 									/>
 									<p className="text-muted-foreground text-xs leading-relaxed">
 										{t["ai_video.motion_prompt_hint"]}

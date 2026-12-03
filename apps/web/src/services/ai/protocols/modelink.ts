@@ -1,4 +1,5 @@
 import {
+	type ChatStreamInput,
 	type GenerateImageInput,
 	type GenerateImageResult,
 	type JobHandle,
@@ -509,12 +510,97 @@ async function requestTranscription({
  * - Synchronous speech-to-text (`POST /audio/transcriptions`, an OpenAI
  *   transcription endpoint taking base64 WAV; qwen-audio-asr models).
  */
+/**
+ * Parse one SSE line from a chat-completions stream into its text delta.
+ * Null for anything that carries no content (keep-alives, `[DONE]`, role-only
+ * chunks, foreign payloads).
+ */
+export function parseChatSseLine(line: string): string | null {
+	if (!line.startsWith("data:")) return null;
+	const payload = line.slice(5).trim();
+	if (!payload || payload === "[DONE]") return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(payload);
+	} catch {
+		return null;
+	}
+	if (!isRecord(parsed)) return null;
+	const first = Array.isArray(parsed.choices) ? parsed.choices[0] : undefined;
+	if (!isRecord(first) || !isRecord(first.delta)) return null;
+	const content = first.delta.content;
+	return typeof content === "string" && content ? content : null;
+}
+
 export const modelinkProtocol: Protocol = {
 	id: "modelink",
 	label: "七牛 Modelink",
-	families: ["video", "image", "asr"],
+	families: ["video", "image", "asr", "llm"],
 	supportsImageInput: false,
 	defaultBaseUrl: DEFAULT_BASE,
+
+	// OpenAI-compatible chat completion, streamed as SSE. Resolves with the
+	// full concatenated text; upstream errors surface as plain Errors after
+	// the response headers, aborts propagate to the caller.
+	async chatStream({
+		baseUrl,
+		apiKey,
+		model,
+		messages,
+		signal,
+		onDelta,
+	}: ChatStreamInput): Promise<{ text: string }> {
+		const base = trimBase(baseUrl) || DEFAULT_BASE;
+		const response = await fetch(`${base}/chat/completions`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${apiKey}`,
+			},
+			body: JSON.stringify({
+				model,
+				messages,
+				stream: true,
+				temperature: 0.7,
+			}),
+			signal,
+		});
+		if (!response.ok || !response.body) {
+			throw new Error(
+				`Modelink 对话失败 (${response.status}): ${await response.text().catch(() => "")}`,
+			);
+		}
+
+		const reader = response.body.getReader();
+		const decoder = new TextDecoder();
+		// SSE events can split across chunks; keep the trailing partial line.
+		let buffer = "";
+		let text = "";
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buffer += decoder.decode(value, { stream: true });
+				const lines = buffer.split("\n");
+				buffer = lines.pop() ?? "";
+				for (const line of lines) {
+					const delta = parseChatSseLine(line.trim());
+					if (delta) {
+						text += delta;
+						onDelta(delta);
+					}
+				}
+			}
+			const delta = parseChatSseLine(buffer.trim());
+			if (delta) {
+				text += delta;
+				onDelta(delta);
+			}
+		} finally {
+			reader.releaseLock();
+		}
+		return { text };
+	},
 
 	// OpenAI-compatible catalogue; doubles as the connectivity probe.
 	async listModels(input: ListModelsInput): Promise<string[]> {

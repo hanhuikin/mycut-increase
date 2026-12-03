@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>提示词辅助生成 · UI 与交互设计方案</title>
+<style>
+	:root {
+		--bg: #f7f7f8;
+		--panel: #ffffff;
+		--border: #e4e4e7;
+		--border-strong: #d4d4d8;
+		--text: #18181b;
+		--text-2: #71717a;
+		--text-3: #a1a1aa;
+		--accent: #7c5cff;
+		--accent-soft: #f1edff;
+		--accent-border: #d9cfff;
+		--ok: #16a34a;
+		--warn: #d97706;
+		--err: #dc2626;
+		--radius: 10px;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		background: var(--bg);
+		color: var(--text);
+		font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+		font-size: 14px;
+		line-height: 1.65;
+	}
+	.page { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+	h1 { font-size: 24px; margin: 0 0 4px; }
+	h2 { font-size: 19px; margin: 0; }
+	h3 { font-size: 15px; margin: 20px 0 8px; }
+	.subtitle { color: var(--text-2); margin: 0 0 20px; }
+	.doc-nav {
+		position: sticky; top: 0; z-index: 20;
+		background: rgba(247,247,248,.92); backdrop-filter: blur(8px);
+		border-bottom: 1px solid var(--border);
+		padding: 10px 24px; margin: 0 -24px 28px;
+		display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+	}
+	.doc-nav a {
+		text-decoration: none; color: var(--text-2);
+		padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border);
+		font-size: 13px; background: var(--panel);
+	}
+	.doc-nav a:hover { color: var(--accent); border-color: var(--accent); }
+	section.plan { margin-bottom: 56px; scroll-margin-top: 70px; }
+	.plan-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+	.plan-tag {
+		font-size: 12px; font-weight: 600; color: var(--accent);
+		background: var(--accent-soft); border: 1px solid #e3dbff;
+		padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+	}
+	.plan-meta { color: var(--text-2); font-size: 13px; }
+	.two-col { display: grid; grid-template-columns: 340px 1fr; gap: 28px; align-items: start; }
+	@media (max-width: 900px) { .two-col { grid-template-columns: 1fr !important; } }
+
+	/* ===== 面板 mockup（模拟编辑器左侧 320px 素材面板）===== */
+	.mock-panel {
+		width: 320px; background: var(--panel);
+		border: 1px solid var(--border-strong); border-radius: 14px;
+		box-shadow: 0 10px 30px rgba(0,0,0,.08); overflow: hidden;
+		font-size: 13px;
+	}
+	.mp-tabs { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); background: #fafafa; }
+	.mp-tab { padding: 6px 12px; font-size: 12px; color: var(--text-2); border-radius: 8px 8px 0 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+	.mp-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); background: var(--panel); }
+	.mp-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+	.mp-label { font-size: 12px; font-weight: 600; }
+	.mp-select {
+		border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+		color: var(--text-2); font-size: 12px; background: var(--panel);
+		display: flex; justify-content: space-between; align-items: center;
+	}
+	.mp-textarea {
+		border: 1px solid var(--border-strong); border-radius: 8px;
+		min-height: 96px; padding: 9px 10px; font-size: 12.5px; color: var(--text);
+		background: var(--panel); white-space: pre-wrap; position: relative;
+	}
+	.mp-textarea.empty { color: var(--text-3); }
+	.mp-footer-btn {
+		background: var(--text); color: #fff; text-align: center;
+		border-radius: 8px; padding: 9px 0; font-weight: 600; font-size: 13px;
+	}
+	.mp-hint { font-size: 11px; color: var(--text-3); line-height: 1.5; }
+	.mp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.mp-estimate { font-size: 11px; color: var(--text-3); }
+
+	/* AI 元素 */
+	.ai-chip {
+		display: inline-flex; align-items: center; gap: 5px;
+		border: 1px solid #e3dbff; background: var(--accent-soft); color: var(--accent);
+		font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 3px 10px;
+		cursor: default; white-space: nowrap;
+	}
+	.ai-btn {
+		display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+		background: linear-gradient(135deg, #7c5cff, #9b7bff); color: #fff;
+		border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+		border: none; cursor: default;
+	}
+	.ai-btn.ghost { background: var(--accent-soft); color: var(--accent); }
+	.ai-icon-btn {
+		width: 26px; height: 26px; border-radius: 7px; display: inline-flex;
+		align-items: center; justify-content: center; border: 1px solid #e3dbff;
+		background: var(--accent-soft); color: var(--accent); font-size: 13px;
+	}
+	.ai-popover {
+		border: 1px solid #e3dbff;
+		background: var(--panel); border-radius: 10px; padding: 10px;
+		box-shadow: 0 8px 24px rgba(124,92,255,.14); font-size: 12px;
+	}
+	.diff-del { background: #fde8e8; color: #b91c1c; text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
+	.diff-add { background: #e7f6ec; color: #15803d; border-radius: 3px; padding: 0 2px; }
+	.stream-caret { display: inline-block; width: 1px; height: 12px; background: var(--accent); vertical-align: -1px; animation: blink 1s steps(1) infinite; }
+	@keyframes blink { 50% { opacity: 0; } }
+	.shimmer {
+		display: block;
+		background: linear-gradient(90deg, #ecebff 25%, #f8f7ff 50%, #ecebff 75%);
+		background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
+		border-radius: 4px; height: 10px; margin: 5px 0;
+	}
+	@keyframes shimmer { to { background-position: -200% 0; } }
+
+	/* 流程步骤 */
+	.flow { display: flex; flex-direction: column; gap: 0; margin: 12px 0 4px; }
+	.flow-step { display: flex; gap: 12px; position: relative; padding-bottom: 16px; }
+	.flow-step:last-child { padding-bottom: 0; }
+	.flow-step::before {
+		content: ""; position: absolute; left: 13px; top: 28px; bottom: 0;
+		width: 2px; background: var(--border);
+	}
+	.flow-step:last-child::before { display: none; }
+	.flow-num {
+		width: 28px; height: 28px; border-radius: 999px; flex-shrink: 0;
+		background: var(--accent-soft); color: var(--accent); border: 1px solid #e3dbff;
+		display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px;
+		position: relative; z-index: 1;
+	}
+	.flow-body { flex: 1; padding-top: 3px; }
+	.flow-title { font-weight: 600; }
+	.flow-desc { color: var(--text-2); font-size: 13px; }
+
+	/* 表格 */
+	table.spec { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0 0; }
+	table.spec th, table.spec td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+	table.spec th { background: #fafafa; font-weight: 600; white-space: nowrap; }
+	table.spec td { color: var(--text-2); }
+	table.spec td:first-child { color: var(--text); font-weight: 500; white-space: nowrap; }
+
+	/* chips 行（方案 B / D） */
+	.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+	.pick {
+		border: 1px solid var(--border-strong); border-radius: 999px;
+		padding: 3px 11px; font-size: 12px; color: var(--text-2);
+		background: var(--panel); cursor: default; user-select: none;
+	}
+	.pick.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+	.stepper { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); }
+	.stepper b { color: var(--accent); }
+	.stepper .dot { width: 5px; height: 5px; border-radius: 99px; background: var(--border-strong); }
+	.stepper .dot.on { background: var(--accent); width: 18px; }
+
+	/* 对话气泡（方案 C） */
+	.chat { display: flex; flex-direction: column; gap: 8px; background: #fafafa; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+	.bubble { max-width: 92%; border-radius: 10px; padding: 7px 10px; font-size: 12px; line-height: 1.6; }
+	.bubble.user { align-self: flex-end; background: var(--text); color: #fff; border-bottom-right-radius: 3px; }
+	.bubble.ai { align-self: flex-start; background: var(--panel); border: 1px solid var(--border-strong); border-bottom-left-radius: 3px; }
+	.bubble .insert { margin-top: 6px; }
+
+	/* 结论卡 */
+	.verdict { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin-top: 14px; }
+	.verdict b.good { color: var(--ok); }
+	.verdict b.bad { color: var(--err); }
+
+	/* 顶部简介 */
+	.intro-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0 8px; }
+	@media (max-width: 900px) { .intro-grid { grid-template-columns: 1fr; } }
+	.intro-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 14px; font-size: 13px; }
+	.intro-card b { display: block; margin-bottom: 4px; }
+	.intro-card span { color: var(--text-2); }
+	.callout {
+		border-left: 3px solid var(--accent); background: var(--accent-soft);
+		padding: 10px 14px; border-radius: 0 8px 8px 0; font-size: 13px; margin: 14px 0;
+	}
+	.compare-table td:nth-child(2), .compare-table td:nth-child(3), .compare-table td:nth-child(4) { text-align: center; }
+	.badge-rec { color: var(--ok); font-weight: 700; }
+	code.inline { background: #f1f1f3; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+	<h1>提示词辅助生成 · UI 与交互设计方案</h1>
+	<p class="subtitle">生图（文生 / 多图）/ 生视频（文生 / 图生）提示词的大模型辅助生成 —— 四版可选方案 + 推荐组合 · 2026-12-02</p>
+
+	<nav class="doc-nav">
+		<b style="font-size:13px; margin-right:4px;">方案导航</b>
+		<a href="#现状">现状</a>
+		<a href="#通用">通用设计</a>
+		<a href="#plan-a">方案 A · 一键增强</a>
+		<a href="#plan-b">方案 B · 助手引导</a>
+		<a href="#plan-c">方案 C · 对话抽屉</a>
+		<a href="#plan-d">方案 D · 标签拼装</a>
+		<a href="#对比">对比与推荐</a>
+		<a href="#边界">边界与细节</a>
+	</nav>
+
+	<!-- ===================== 现状 ===================== -->
+	<section id="现状" class="plan">
+		<div class="plan-head"><h2>一、现状</h2></div>
+		<p style="color:var(--text-2)">
+			左侧素材面板（约 320px）现有三个生成入口，提示词均为普通 <code class="inline">textarea</code>，没有任何辅助能力：
+		</p>
+		<div class="intro-grid">
+			<div class="intro-card">
+				<b>🎬 AI 视频 · 文生视频</b>
+				<span>「视频描述」textarea（100px 高）→ 时长 / 分辨率 / 比例 / 音频 → 高级（运动描述）→ 点数预估 → 生成（⌘↵）</span>
+			</div>
+			<div class="intro-card">
+				<b>🖼️ 生图 · 文生图</b>
+				<span>「提示词」textarea，占位示例「黄昏的江南水乡，乌篷船划过水面，胶片质感…」→ 模型 / 尺寸 / 张数 → 生成（⌘↵）</span>
+			</div>
+			<div class="intro-card">
+				<b>🎯 多图生成 · 图生图</b>
+				<span>「提示词（@图N 引用）」textarea，@图1 为主参考 → 参考图 / 模型 / 张数 → 生成（⌘↵）</span>
+			</div>
+		</div>
+		<div class="callout">
+			<b>设计目标：</b>用户输入一句话甚至关键词，就能得到一段专业、可直接生成的提示词；已有草稿能被扩写 / 改写；全程可控（可撤销、可部分采纳）、可中断、费用透明。
+			<b>约束：</b>面板宽 320px；同一套交互复用于 4 个提示词入口（文生图 / 多图 / 文生视频 / 运动描述）；中英文双语；辅助生成本身也走大模型（需考虑点数策略）。
+		</div>
+	</section>
+
+	<!-- ===================== 通用设计 ===================== -->
+	<section id="通用" class="plan">
+		<div class="plan-head"><h2>二、通用设计（四个方案共用）</h2></div>
+		<table class="spec">
+			<tr><th>事项</th><th>设计</th></tr>
+			<tr><td>入口位置</td><td>提示词 <code class="inline">Label</code> 行右侧放「✨ AI」入口（图标按钮）；方案 A/B/D 是轻入口，方案 C 打开抽屉。</td></tr>
+			<tr><td>上下文注入</td><td>辅助生成请求携带：面板类型（生图 / 生视频 / 多图 / 运动描述）、当前模型 id（不同模型偏好不同句式）、多图场景的参考图描述（@图N）、站点语言。</td></tr>
+			<tr><td>输出语言</td><td>跟随站点语言生成提示词正文；可在助手设置里固定「提示词输出英文」（部分模型英文效果更好）。</td></tr>
+			<tr><td>流式输出</td><td>生成过程流式（打字机 / shimmer 骨架），可随时「停止」；停止保留已生成部分。</td></tr>
+			<tr><td>撤销</td><td>替换提示词前先保存原稿；结果区提供「撤销」按钮恢复原稿，且接入应用撤销栈（Ctrl+Z）。</td></tr>
+			<tr><td>点数策略</td><td>辅助生成建议<b>免费或 1 点/次</b>；入口旁不强调费用，仅在高频使用时于 popover 内提示「今日剩余 N 次」。</td></tr>
+			<tr><td>失败兜底</td><td>失败行内提示 + 「重试」按钮；不弹全局 toast 打断。</td></tr>
+			<tr><td>服务端</td><td>新增 <code class="inline">POST /api/ai/prompt-assist</code>：走现有渠道体系，模型种类新增 <code class="inline">llm</code>（管理员模型页配置），SSE 流式返回。</td></tr>
+		</table>
+	</section>
+
+	<!-- ===================== 方案 A ===================== -->
+	<section id="plan-a" class="plan">
+		<div class="plan-head">
+			<span class="plan-tag">方案 A</span>
+			<h2>行内「一键增强」— 最轻，建议先做</h2>
+			<span class="plan-meta">入口 1 个按钮 · 0 学习成本 · 单轮</span>
+		</div>
+		<p class="plan-meta">Label 行右侧一枚 ✨ 图标按钮。有草稿 → 直接流式改写；空草稿 → 小弹层收集一句话主题再生成。</p>
+		<div class="two-col">
+			<div class="mock-panel">
+				<div class="mp-tabs">
+					<div class="mp-tab">素材</div><div class="mp-tab active">生图</div><div class="mp-tab">AI 视频</div>
+				</div>
+				<div class="mp-body">
+					<div class="mp-row">
+						<span class="mp-label">提示词</span>
+						<span style="display:flex; gap:6px; align-items:center;">
+							<span class="ai-icon-btn" title="AI 增强">✨</span>
+						</span>
+					</div>
+					<div class="mp-textarea">黄昏的江南水乡，乌篷船划过水面，胶片质感</div>
+					<div class="mp-hint">状态：有草稿，点击 ✨ 直接流式改写 ↓（模拟）</div>
+					<div class="mp-textarea" style="border-color:#e3dbff; background:#fdfcff;">
+						<span class="shimmer" style="width:90%"></span>
+						<span class="shimmer" style="width:70%"></span>
+					</div>
+					<div class="mp-hint">生成中：输入框 shimmer 占位，✨ 变「■ 停止」，其余表单禁用</div>
+					<div class="mp-textarea" style="border-color:#e3dbff;">
+						黄昏的江南水乡，<span class="diff-del">乌篷船划过水面</span>一位穿蓝布衫的船娘摇着乌篷船划开镜面般的河水，<span class="diff-add">桨声灯影，白墙黛瓦倒映水中</span>，<span class="diff-add">薄雾</span>，胶片质感<span class="diff-add">，35mm 胶片颗粒，暖金色调，电影感构图</span><span class="stream-caret"></span>
+					</div>
+					<div class="mp-row" style="margin-top:2px;">
+						<span class="mp-estimate">✨ 已按你的模型优化 · 1 点</span>
+						<span style="display:flex; gap:6px;">
+							<span class="ai-chip">↺ 撤销</span>
+							<span class="ai-chip">↻ 再来一版</span>
+						</span>
+					</div>
+					<div class="mp-row" style="margin-top:6px;">
+						<span class="mp-select">尺寸 1:1</span><span class="mp-select">张数 1</span>
+					</div>
+					<div class="mp-footer-btn">生成（⌘↵）</div>
+				</div>
+			</div>
+			<div>
+				<h3>交互流程</h3>
+				<div class="flow">
+					<div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><div class="flow-title">空草稿 → 小弹层</div><div class="flow-desc">点击 ✨ 弹出 popover：「想画什么？一句话就行」+ 单行输入 + 示例 chips（山川 / 人像 / 城市 / 美食）；提交后直接生成完整提示词填入。</div></div></div>
+					<div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><div class="flow-title">有草稿 → 流式改写</div><div class="flow-desc">点击 ✨ 立即开始；按钮变「■ 停止」，模型/尺寸等表单临时禁用；已生成部分实时显示，可点停止保留半成品。</div></div></div>
+					<div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><div class="flow-title">完成 → diff 预览 + 撤销</div><div class="flow-desc">完成后 3 秒内以红/绿高亮展示增删（上图模拟），随后恢复普通文本；「↺ 撤销」恢复原稿，「↻ 再来一版」重新生成（保留原稿不变）。</div></div></div>
+				</div>
+				<table class="spec">
+					<tr><th>状态</th><th>表现</th></tr>
+					<tr><td>空闲</td><td>✨ 幽灵图标按钮，hover 显「AI 增强提示词」tooltip</td></tr>
+					<tr><td>生成中</td><td>按钮 →「■ 停止」；textarea shimmer / 打字机；生成按钮禁用</td></tr>
+					<tr><td>完成</td><td>diff 高亮 3s → 自动恢复；出现「撤销 / 再来一版」行</td></tr>
+					<tr><td>失败</td><td>textarea 下方红字一行 +「重试」，不弹 toast</td></tr>
+				</table>
+				<div class="verdict">
+					<b class="good">优点：</b>开发量最小（一个按钮 + 一个 popover + 一条 SSE）；不打断现有表单流；对熟手几乎零干扰。<br>
+					<b class="bad">局限：</b>单轮交互，不能说「再电影感一点」继续调；从零生成的引导弱（只有一句话主题）。
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ===================== 方案 B ===================== -->
+	<section id="plan-b" class="plan">
+		<div class="plan-head">
+			<span class="plan-tag">方案 B</span>
+			<h2>「提示词助手」三步引导 — 结构化拼装，新手友好</h2>
+			<span class="plan-meta">面板内嵌 stepper · 可控最强 · 占用面板空间</span>
+		</div>
+		<p class="plan-meta">「AI 帮我写」按钮将提示词区域临时切换为 3 步引导：主题 → 风格要素 → 结果。生成后再填回 textarea。</p>
+		<div class="two-col">
+			<div class="mock-panel">
+				<div class="mp-tabs">
+					<div class="mp-tab">素材</div><div class="mp-tab active">AI 视频</div><div class="mp-tab">生图</div>
+				</div>
+				<div class="mp-body">
+					<div class="mp-row">
+						<span class="mp-label">视频描述 · <span style="color:var(--accent)">AI 帮我写</span></span>
+						<span class="stepper"><b>2</b>/3 · 风格要素 <span class="dot on"></span><span class="dot on"></span><span class="dot"></span></span>
+					</div>
+					<div class="mp-textarea" style="min-height:52px;">一只柯基在海边奔跑<span style="color:var(--text-3)">　← 第 1 步填的主题</span></div>
+					<div>
+						<div class="mp-hint" style="margin-bottom:5px;">画面风格（多选）</div>
+						<div class="chip-row">
+							<span class="pick on">电影感</span><span class="pick on">治愈系</span><span class="pick">赛博朋克</span><span class="pick">水墨</span><span class="pick">胶片</span><span class="pick">3D 动画</span>
+						</div>
+					</div>
+					<div>
+						<div class="mp-hint" style="margin-bottom:5px;">镜头与运动（视频专属）</div>
+						<div class="chip-row">
+							<span class="pick on">跟随镜头</span><span class="pick">航拍俯瞰</span><span class="pick">慢动作</span><span class="pick">手持晃动</span><span class="pick">推近特写</span>
+						</div>
+					</div>
+					<div>
+						<div class="mp-hint" style="margin-bottom:5px;">光线 / 时间</div>
+						<div class="chip-row">
+							<span class="pick on">黄昏逆光</span><span class="pick">清晨薄雾</span><span class="pick">正午</span><span class="pick">夜景霓虹</span>
+						</div>
+					</div>
+					<div class="mp-row">
+						<span class="ai-chip">← 上一步</span>
+						<span class="ai-btn">✨ 生成提示词</span>
+					</div>
+					<div class="mp-hint" style="border-top:1px dashed var(--border); padding-top:8px;">
+						<b style="color:var(--text)">第 3 步 · 结果预览</b>（点生成后替换本区域）：<br>
+						<span style="color:var(--text-2)">电影感画面：一只柯基在金色海滩上奔跑，跟随镜头低角度 tracking，浪花溅起，黄昏逆光洒在毛发上，治愈系色调，慢动作…</span><br>
+						<span style="display:flex; gap:6px; margin-top:6px;">
+							<span class="ai-chip">↻ 再生成</span><span class="ai-chip">✎ 手动微调</span><span class="ai-btn ghost">填入描述</span>
+						</span>
+					</div>
+					<div class="mp-footer-btn" style="opacity:.5;">生成视频（助手完成后可用）</div>
+				</div>
+			</div>
+			<div>
+				<h3>交互流程</h3>
+				<div class="flow">
+					<div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><div class="flow-title">第 1 步 · 主题</div><div class="flow-desc">一句话主题输入框 + 随机示例 chips；也可把 textarea 已有草稿直接带入。</div></div></div>
+					<div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><div class="flow-title">第 2 步 · 要素多选</div><div class="flow-desc">按面板类型动态给出 chip 组：生图 = 风格 / 光线 / 构图；生视频 = 风格 / 镜头运动 / 光线；多图场景增加「与参考图关系」（保持人物一致 / 换背景…）。chips 由配置下发，运营可运营化。</div></div></div>
+					<div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><div class="flow-title">第 3 步 · 结果</div><div class="flow-desc">流式预览完整提示词；可「再生成 / 手动微调（就地编辑）」，满意点「填入描述」写回 textarea，回到正常表单。</div></div></div>
+				</div>
+				<table class="spec">
+					<tr><th>事项</th><th>设计</th></tr>
+					<tr><td>进入 / 退出</td><td>「AI 帮我写」进入；「← 返回普通编辑」或填入后退出；进入前保存 textarea 原稿，退出未填入则还原</td></tr>
+					<tr><td>二次修改</td><td>结果页提供「继续调整」回到第 2 步并保留已选 chips</td></tr>
+					<tr><td>多图（@图N）</td><td>主题步自动带上参考图缩略图条，生成时提示「@图1 为主参考」的占位写法由助手代为组织</td></tr>
+				</table>
+				<div class="verdict">
+					<b class="good">优点：</b>对新手是「填空题」；chips 可运营（活动风格包）；结果质量稳定（要素齐全）。<br>
+					<b class="bad">局限：</b>流程 3 步偏长；面板内布局切换的实现量中等；熟手会觉得绕（可一键跳过：第 2 步留空直接生成）。
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ===================== 方案 C ===================== -->
+	<section id="plan-c" class="plan">
+		<div class="plan-head">
+			<span class="plan-tag">方案 C</span>
+			<h2>对话式助手抽屉 — 多轮迭代，能力上限最高</h2>
+			<span class="plan-meta">侧滑抽屉 · 聊天式 · 实现最重</span>
+		</div>
+		<p class="plan-meta">面板内「助手」按钮打开右侧 420px 抽屉，聊天式多轮打磨，每轮结果一键填入。</p>
+		<div class="two-col" style="grid-template-columns: 460px 1fr;">
+			<div class="mock-panel" style="width:420px;">
+				<div class="mp-tabs" style="background:#fff;">
+					<div class="mp-tab active" style="border-bottom-color:var(--accent);">✨ 提示词助手 · 生图</div>
+					<div style="flex:1"></div>
+					<div class="mp-tab">—</div>
+				</div>
+				<div class="mp-body" style="gap:8px; background:#fafafa;">
+					<div class="chat" style="border:none; background:transparent; padding:2px;">
+						<div class="bubble ai">你好！把想画的内容告诉我，或把草稿发我帮你优化。当前模型：<b>Seedream 5.5</b></div>
+						<div class="bubble user">柯基在海边奔跑</div>
+						<div class="bubble ai">
+							电影感画面：一只柯基在金色海滩上奔跑，浪花四溅，黄昏逆光，毛发边缘泛金光，低角度跟随镜头，浅景深，35mm 胶片颗粒。<span class="insert"><span class="ai-chip">✎ 填入提示词</span> <span class="ai-chip">⧉ 复制</span></span>
+						</div>
+						<div class="bubble user">更梦幻一点，加个彩虹</div>
+						<div class="bubble ai">
+							<span class="shimmer" style="width:85%"></span><span class="shimmer" style="width:60%"></span>
+						</div>
+					</div>
+					<div class="mp-row" style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px;">
+						<span style="color:var(--text-3); flex:1;">继续描述调整…（↵ 发送）</span>
+						<span class="ai-icon-btn">➤</span>
+					</div>
+					<div class="mp-row">
+						<span class="mp-hint">每次回复 1 点 · 今日已用 3 次</span>
+						<span class="ai-chip">↺ 清空对话</span>
+					</div>
+				</div>
+			</div>
+			<div>
+				<h3>交互流程</h3>
+				<div class="flow">
+					<div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><div class="flow-title">打开抽屉</div><div class="flow-desc">textarea Label 行「助手」按钮打开右侧抽屉（不动主面板）；自动携带当前草稿与目标模型上下文。</div></div></div>
+					<div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><div class="flow-title">多轮打磨</div><div class="flow-desc">助手先给一版完整提示词；用户用自然语言继续改（「更梦幻」「改成夜景」「去掉人物」），每轮流式输出。</div></div></div>
+					<div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><div class="flow-title">填入</div><div class="flow-desc">每轮结果带「✎ 填入提示词」；填入后抽屉可留着继续调；「清空对话」重置上下文。</div></div></div>
+				</div>
+				<table class="spec">
+					<tr><th>事项</th><th>设计</th></tr>
+					<tr><td>会话记忆</td><td>抽屉会话存内存（切换面板保留，刷新丢弃）；「填入」过的版本在主面板可撤销</td></tr>
+					<tr><td>计费</td><td>按回复次数计点（1 点/回复），抽屉内常驻余额提示</td></tr>
+					<tr><td>风险控制</td><td>抽屉是独立层，不阻塞主面板；关闭抽屉即停流</td></tr>
+				</table>
+				<div class="verdict">
+					<b class="good">优点：</b>表达自由度最高，可无限迭代；适合专业用户与复杂画面。<br>
+					<b class="bad">局限：</b>实现最重（会话状态、抽屉层、计费提示）；新手不知道说什么；420px 抽屉在小屏会盖住预览。
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ===================== 方案 D ===================== -->
+	<section id="plan-d" class="plan">
+		<div class="plan-head">
+			<span class="plan-tag">方案 D</span>
+			<h2>标签常驻拼装 + 「✨ 续写」— 渐进增强</h2>
+			<span class="plan-meta">常驻 chips 行 · 无弹层 · 覆盖不了从零写</span>
+		</div>
+		<p class="plan-meta">textarea 下方常驻一行精选 chips，点选即追加到提示词；行尾「✨ 续写」基于现有内容向后扩展。</p>
+		<div class="two-col">
+			<div class="mock-panel">
+				<div class="mp-tabs">
+					<div class="mp-tab">素材</div><div class="mp-tab active">生图</div><div class="mp-tab">AI 视频</div>
+				</div>
+				<div class="mp-body">
+					<span class="mp-label">提示词</span>
+					<div class="mp-textarea">黄昏的江南水乡，乌篷船划过水面，<span style="background:var(--accent-soft); border-radius:3px;">胶片质感，</span>35mm 颗粒</div>
+					<div>
+						<div class="mp-hint" style="margin-bottom:5px;">点选追加：</div>
+						<div class="chip-row">
+							<span class="pick">电影感</span><span class="pick">8K 细节</span><span class="pick">浅景深</span><span class="pick">黄金时刻</span><span class="pick">柔和阴影</span>
+							<span style="display:inline-flex; align-items:center; gap:4px;" class="pick" title="换一组">⟳</span>
+						</div>
+					</div>
+					<div class="mp-row">
+						<span class="mp-hint">chips 点击即追加，再点撤销该段</span>
+						<span class="ai-btn ghost">✨ 帮我续写</span>
+					</div>
+					<div class="mp-hint">「续写」：光标处向后流式补全（补构图 / 光线 / 质感细节），可停止、可撤销追加段</div>
+					<div class="mp-footer-btn">生成（⌘↵）</div>
+				</div>
+			</div>
+			<div>
+				<h3>交互流程</h3>
+				<div class="flow">
+					<div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><div class="flow-title">chips 拼装</div><div class="flow-desc">textarea 下方常驻 5–6 个 chip（按面板类型配置，⟳ 换一组），点击追加到光标处（自动处理逗号连接）；已追加的 chip 高亮，再点即删除该段。</div></div></div>
+					<div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><div class="flow-title">✨ 续写</div><div class="flow-desc">基于当前全文向后流式扩写 1–2 句专业细节；「停止」保留半成品，「撤销续写」移除本次新增部分。</div></div></div>
+				</div>
+				<div class="verdict">
+					<b class="good">优点：</b>无弹层、零遮挡；chips 拼装不花点数（纯本地），只有「续写」走模型；渐进增强。<br>
+					<b class="bad">局限：</b>从零生成能力弱（还是要自己起头）；常驻 chips 占用约 40px 高度；「撤销追加段」在用户手动编辑后定位会不准。
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ===================== 对比 ===================== -->
+	<section id="对比" class="plan">
+		<div class="plan-head"><h2>六、对比与推荐路线</h2></div>
+		<table class="spec compare-table">
+			<tr><th style="text-align:left;">维度</th><th>A 一键增强</th><th>B 三步引导</th><th>C 对话抽屉</th><th>D 标签拼装</th></tr>
+			<tr><td>开发量</td><td>★ 小</td><td>★★★ 中大</td><td>★★★★ 大</td><td>★★ 中小</td></tr>
+			<tr><td>新手友好</td><td>中（一句话起）</td><td class="badge-rec">高</td><td>低</td><td>中</td></tr>
+			<tr><td>熟手效率</td><td class="badge-rec">高</td><td>中（可跳步）</td><td>高</td><td>高</td></tr>
+			<tr><td>多轮迭代</td><td>✗</td><td>部分（回上步）</td><td class="badge-rec">✓</td><td>✗</td></tr>
+			<tr><td>面板占用</td><td class="badge-rec">0（图标）</td><td>整块区域切换</td><td>独立抽屉</td><td>~40px 常驻</td></tr>
+			<tr><td>从零生成</td><td>中（一句话主题）</td><td class="badge-rec">强</td><td>强</td><td>弱</td></tr>
+			<tr><td>计费复杂度</td><td>低</td><td>低</td><td>高（按轮）</td><td>低</td></tr>
+		</table>
+		<div class="callout" style="margin-top:16px;">
+			<b>推荐路线：</b><br>
+			<b>第一期 = 方案 A</b>（一键增强 + 空稿 popover）：入口统一、四个提示词位全复用、一次把「/prompt-assist 接口 + SSE + 撤销」的地基打好。<br>
+			<b>第二期 = 方案 B</b>（三步引导）：在同一接口上加 chips 配置与 stepper UI，服务新手；A 的 ✨ 按钮长按 / 下拉即可进入 B（一个入口两种模式）。<br>
+			<b>远期 = 方案 C</b>（对话抽屉）：当用户反馈「想多改几轮」时再做；复用 A/B 的接口与会话层。<br>
+			方案 D 的 chips 不单独做，直接并入 B 的第 2 步。
+		</div>
+	</section>
+
+	<!-- ===================== 边界 ===================== -->
+	<section id="边界" class="plan">
+		<div class="plan-head"><h2>七、边界情况与细节</h2></div>
+		<table class="spec">
+			<tr><th>场景</th><th>处理</th></tr>
+			<tr><td>生成中用户点「生成」按钮</td><td>生成按钮保持禁用；⌘↵ 屏蔽</td></tr>
+			<tr><td>生成中用户手动改 textarea</td><td>继续流式；完成后 diff 以「用户稿」为基准重算，避免覆盖手改</td></tr>
+			<tr><td>流式中切走面板 / 切标签</td><td>请求继续，结果写回该 textarea 所在视图的状态；回来可见（与转写任务队列同思路）</td></tr>
+			<tr><td>多图 @图N 占位</td><td>助手改写时保留 @图N 标记的位置与数量，正文围绕它们组织</td></tr>
+			<tr><td>运动描述（高级项）</td><td>同一 ✨ 组件，上下文传入主描述，生成聚焦「运动 / 运镜」的短句</td></tr>
+			<tr><td>英文输出偏好</td><td>助手设置项「提示词语言：跟随界面 / English」；存 localStorage</td></tr>
+			<tr><td>点数不足</td><td>✨ 点击后行内提示「点数不足」+「去充值」，不弹层</td></tr>
+			<tr><td>未登录</td><td>✨ 点击 → popover 引导登录（与云端转写同策略）</td></tr>
+			<tr><td>撤销栈</td><td>填入结果作为一次「更新元素/表单」动作入撤销栈；面板内同时提供显式「撤销」按钮</td></tr>
+			<tr><td>i18n</td><td>所有新文案走 locale zh/en 成对新增（ai_prompt.* 命名空间）</td></tr>
+		</table>
+		<h3>服务端接口草图（供评审参考）</h3>
+		<table class="spec">
+			<tr><th>项</th><th>设计</th></tr>
+			<tr><td>路由</td><td><code class="inline">POST /api/ai/prompt-assist</code>（SSE 流式；<code class="inline">stop</code> 由客户端 abort）</td></tr>
+			<tr><td>入参</td><td><code class="inline">{ target: "t2i" | "i2i" | "t2v" | "i2v" | "motion", modelId, draft?, theme?, chips?, references?: number, language }</code></td></tr>
+			<tr><td>模型配置</td><td>管理页模型种类新增 <code class="inline">llm</code>（如 qwen-max / deepseek），走现有渠道与计费体系；pricePerCall 或按 token</td></tr>
+			<tr><td>计费</td><td>建议免费试点（限额 /用户/日）→ 观察用量 → 1 点/次</td></tr>
+		</table>
+	</section>
+
+</div>
+</body>
+</html>

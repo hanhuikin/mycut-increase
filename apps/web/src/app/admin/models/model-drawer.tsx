@@ -48,6 +48,7 @@ const KIND_LABEL_KEY: Record<string, LocaleKey> = {
 	audio: "admin.models.kind_audio",
 	local: "admin.models.kind_local",
 	asr: "admin.models.kind_asr",
+	llm: "admin.models.kind_llm",
 };
 
 /** One channel's relationship to this model, as the server reports it. */

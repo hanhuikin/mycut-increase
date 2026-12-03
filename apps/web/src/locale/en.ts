@@ -205,6 +205,28 @@ export const en = {
 		"Out of model limits (each side {min}–{max}px, total ≤ {maxPixels})",
 	"ai_img2img.size_apply": "Apply",
 
+	// ===== Prompt assist (plan A: one-click enhance) =====
+	"ai_prompt.button_tooltip": "Enhance prompt with AI",
+	"ai_prompt.stop": "Stop generating",
+	"ai_prompt.popover_title": "What do you want to create? One line is enough",
+	"ai_prompt.popover_input_placeholder": "One line, e.g. a sunset by the sea…",
+	"ai_prompt.popover_generate": "Generate prompt",
+	"ai_prompt.undo": "Undo",
+	"ai_prompt.again": "Try again",
+	"ai_prompt.applied": "Enhanced",
+	"ai_prompt.retry": "Retry",
+	"ai_prompt.dismiss": "Dismiss",
+	"ai_prompt.failed": "AI assist failed, please try again later",
+	"ai_prompt.failed_network": "Network request failed, check your connection",
+	"ai_prompt.sign_in": "Sign in to use AI assist",
+	"ai_prompt.unavailable": "No AI assist model has been configured yet",
+	"ai_prompt.insufficient": "Not enough points for AI assist",
+	"ai_prompt.daily_limit": "Daily AI assist limit reached",
+	"ai_prompt.examples_image":
+		"Mountain sunrise,city night portrait,street cafe,forest cabin,cyberpunk street",
+	"ai_prompt.examples_video":
+		"Seaside sunset timelapse,corgi running on the beach,city aerial night,neon street in the rain",
+
 	// ===== Text to image =====
 	"ai_t2i.entry": "Generate",
 	"ai_t2i.title": "Text to Image",
@@ -1333,6 +1355,7 @@ export const en = {
 	"admin.models.kind_audio": "Audio",
 	"admin.models.kind_local": "Local",
 	"admin.models.kind_asr": "Speech-to-text",
+	"admin.models.kind_llm": "Chat model",
 	"admin.models.local_free": "Free (runs locally)",
 	"admin.models.price_per_second": "{count} pts/s",
 	"admin.models.price_per_call": "{count} pts/call",

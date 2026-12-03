@@ -43,6 +43,7 @@ import {
 import { resolveImageRequestSize } from "./image-size";
 import { deriveImg2ImgModelOptions } from "./image-model-options";
 import { ParamChip, SizeHint, SizeInput } from "./param-controls";
+import { PromptAssistButton } from "./prompt-assist-button";
 import { cn } from "@/utils/ui";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -162,8 +163,11 @@ export function MultiImg2ImgDialog({
 	// 模型选项由 billing 目录按 id 前缀动态派生：管理员新增「多图参考」模型
 	// （ai-tools-img2img*）并配好渠道后自动出现，前端零改动
 	const modelOptions = deriveImg2ImgModelOptions(billing.models);
+	// ✨ AI 增强流式期间为 true：禁用 textarea 与生成按钮
+	const [assistBusy, setAssistBusy] = useState(false);
 	const canGenerate =
 		!running &&
+		!assistBusy &&
 		activeProject != null &&
 		slots.length >= 2 &&
 		prompt.trim().length > 0 &&
@@ -207,7 +211,7 @@ export function MultiImg2ImgDialog({
 		editor.media.getAssets().find((asset) => asset.id === assetId)?.url ?? null;
 
 	const handleGenerate = () => {
-		if (!canGenerate) return;
+		if (!canGenerate || assistBusy) return;
 		void generate({
 			projectId: activeProject?.metadata.id,
 			importAsset,
@@ -376,15 +380,24 @@ export function MultiImg2ImgDialog({
 						}}
 					/>
 
-					{/* ② 提示词（@图N 引用 · ⌘↵ 生成） */}
+					{/* ② 提示词（✨ AI 增强 · @图N 引用 · ⌘↵ 生成） */}
 					<section>
-						<div className="text-muted-foreground mx-0.5 mb-1 text-[10px]">
-							{t["ai_img2img.prompt_label"]}
+						<div className="text-muted-foreground mx-0.5 mb-1 flex items-center justify-between text-[10px]">
+							<span>{t["ai_img2img.prompt_label"]}</span>
+							<PromptAssistButton
+								target="i2i"
+								value={prompt}
+								onChangeValue={setPrompt}
+								disabled={running}
+								references={slots.length}
+								onBusyChange={setAssistBusy}
+							/>
 						</div>
 						<textarea
 							value={prompt}
 							placeholder={t["ai_img2img.prompt_placeholder"]}
 							className="border-border focus:ring-ring placeholder:text-muted-foreground/70 min-h-[90px] w-full resize-none rounded-lg border bg-transparent px-2 py-2 text-[11px] leading-relaxed outline-none"
+							disabled={running || assistBusy}
 							onChange={(event) => setPrompt(event.target.value)}
 							onKeyDown={(event) => {
 								if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
