@@ -28,8 +28,12 @@ export function ImageLightbox({
 	if (!url) return null;
 
 	return (
+		// z-300 + pointer-events-auto：必须高于 Dialog 的 z-250（蒙层 + 内容），
+		// 否则从生图对话框里点预览时大图会被压到对话框下面；且模态对话框打开
+		// 期间 Radix 会给 body 设 pointer-events:none，lightbox 在对话框子树
+		// 之外，不显式恢复就点不到（点击空白关闭失效）。
 		<div
-			className="fixed inset-0 z-100 flex items-center justify-center bg-black/80 p-6"
+			className="pointer-events-auto fixed inset-0 z-300 flex items-center justify-center bg-black/80 p-6"
 			onClick={onClose}
 			onKeyDown={(event) => {
 				if (
